@@ -13,7 +13,7 @@
   - Instant full-text search via a rebuildable local SQLite FTS5 cache.
 - **Pure PDF Reader + Native ACP Chat**:
   - Distraction-free PDF.js reader with zoom, fit-width, outline/TOC, in-PDF search (`Ctrl+F`), and automatic page persistence.
-  - Click **Chat** to open a resizable side drawer running your unmodified local ACP agent (`codex`, `gemini`, `agy`, or any custom ACP runtime) directly inside that paper's directory (`cwd`), with native harness settings (model, reasoning effort, fast mode, approval mode) and collapsible tool-call timelines.
+  - Click **Chat** to open a resizable side drawer running your unmodified local ACP agent (`codex`, `agy`, or any custom ACP runtime) directly inside that paper's directory (`cwd`), with native harness settings (model, reasoning effort, fast mode, approval mode) and collapsible tool-call timelines.
 - **Compliant Manual Google Drive Sync (`drive.file`)**:
   - Explicit **Sync** button backed by Google Drive API with least-privilege `drive.file` scope (OAuth 2.0 + PKCE, self-hosted credentials, zero relay servers).
   - Strictly syncs only `<Title>.pdf`, paper metadata, and folder taxonomy with MD5 checksum verification—local chat logs and agent-created files are never uploaded.
@@ -25,7 +25,6 @@
 - **Node.js >= 22.13** (recommended: Node 22 LTS or 24+; required for built-in `node:sqlite`)
 - At least one locally installed and signed-in ACP-compatible CLI agent, such as:
   - **Codex CLI** (`codex`, used via `@agentclientprotocol/codex-acp`)
-  - **Gemini CLI** (`gemini --acp`)
   - **Antigravity** (`agy acp`)
 
 ---
@@ -60,12 +59,11 @@ Starts the Fastify backend on `http://127.0.0.1:4177` and Vite dev server on `ht
 
 ## Configuring ACP Agents
 
-Principia pre-configures **Codex**, **Gemini CLI**, and **Antigravity** in **Settings → Local ACP Agents**:
+Principia pre-configures **Codex** and **Antigravity** in **Settings → Local ACP Agents**:
 
 | Agent | Command | Arguments |
 | :--- | :--- | :--- |
 | **Codex** | `npx` | `-y @agentclientprotocol/codex-acp` |
-| **Gemini CLI** | `gemini` | `--acp` *(older versions: `--experimental-acp`)* |
 | **Antigravity** | `agy` | `acp` |
 
 Open **Settings → Local ACP Agents**, select your preferred **Default Agent**, optionally expand **Environment Variables** to set per-agent proxy or custom env vars (e.g. `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` in `KEY=VALUE` lines or pasted JSON), and click **Test Connection** to verify the ACP handshake.

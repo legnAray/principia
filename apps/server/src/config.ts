@@ -32,13 +32,6 @@ export const DEFAULT_AGENTS_FILE: AgentsFile = {
       env: {},
     },
     {
-      id: 'gemini',
-      name: 'Gemini CLI',
-      command: 'gemini',
-      args: ['--acp'],
-      env: {},
-    },
-    {
       id: 'agy',
       name: 'Antigravity (agy)',
       command: 'agy',
