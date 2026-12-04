@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Principia — Save arXiv Paper",
+  "version": "0.1.0",
+  "description": "One-click import of arXiv papers (earliest submission date + latest PDF) into your local Principia library.",
+  "permissions": [
+    "activeTab",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Save arXiv paper to Principia",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "options_page": "options.html"
+}

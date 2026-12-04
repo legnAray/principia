@@ -1,0 +1,170 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, "Noto Sans SC", "PingFang SC", sans-serif;
+}
+
+/* PDF.js v5 TextLayer alignment rules */
+.textLayer {
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 2;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer .markedContent {
+  display: contents;
+}
+
+.textLayer ::-moz-selection {
+  color: transparent !important;
+  background: rgba(37, 99, 235, 0.25);
+}
+
+.textLayer ::selection {
+  color: transparent !important;
+  background: rgba(37, 99, 235, 0.25);
+}
+
+.textLayer br::-moz-selection,
+.textLayer br::selection {
+  background: transparent;
+}
+
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.textLayer .pdf-search-hit {
+  background: rgba(250, 204, 21, 0.42);
+  border-radius: 2px;
+}
+
+.textLayer .pdf-search-hit-active {
+  background: rgba(249, 115, 22, 0.55);
+  outline: 1px solid rgba(234, 88, 12, 0.9);
+  border-radius: 2px;
+}
+
+/* Markdown styling inside ACP chat drawer */
+.principia-prose {
+  font-size: 0.875rem;
+  line-height: 1.65;
+  color: #18181b;
+  word-break: break-word;
+}
+.principia-prose p {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.principia-prose p:first-child {
+  margin-top: 0;
+}
+.principia-prose p:last-child {
+  margin-bottom: 0;
+}
+.principia-prose h1,
+.principia-prose h2,
+.principia-prose h3,
+.principia-prose h4 {
+  font-weight: 600;
+  margin-top: 0.9rem;
+  margin-bottom: 0.4rem;
+  line-height: 1.35;
+}
+.principia-prose h1 { font-size: 1.125rem; }
+.principia-prose h2 { font-size: 1rem; }
+.principia-prose h3 { font-size: 0.925rem; }
+.principia-prose ul,
+.principia-prose ol {
+  margin: 0.45rem 0;
+  padding-left: 1.35rem;
+}
+.principia-prose ul { list-style-type: disc; }
+.principia-prose ol { list-style-type: decimal; }
+.principia-prose li { margin: 0.2rem 0; }
+.principia-prose code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8125rem;
+  background: #f4f4f5;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.25rem;
+}
+.principia-prose pre {
+  background: #18181b;
+  color: #f4f4f5;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  margin: 0.6rem 0;
+}
+.principia-prose pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font-size: 0.8rem;
+}
+.principia-prose blockquote {
+  border-left: 3px solid #d4d4d8;
+  padding-left: 0.75rem;
+  color: #52525b;
+  margin: 0.5rem 0;
+}
+.principia-prose table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.6rem 0;
+  font-size: 0.8125rem;
+}
+.principia-prose th,
+.principia-prose td {
+  border: 1px solid #e4e4e7;
+  padding: 0.35rem 0.55rem;
+  text-align: left;
+}
+.principia-prose th {
+  background: #f4f4f5;
+  font-weight: 600;
+}
+.principia-prose .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+}

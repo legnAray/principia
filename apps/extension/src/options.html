@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Principia Extension Options</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 32px 16px;
+        background: #fafaf9;
+        color: #18181b;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+        font-size: 13px;
+      }
+      .container {
+        max-width: 520px;
+        margin: 0 auto;
+        background: #ffffff;
+        border: 1px solid #e7e5e4;
+        border-radius: 12px;
+        padding: 24px;
+      }
+      h1 {
+        margin: 0 0 6px 0;
+        font-size: 18px;
+        font-weight: 600;
+      }
+      .desc {
+        margin: 0 0 20px 0;
+        color: #71717a;
+        font-size: 12px;
+      }
+      .field { margin-bottom: 16px; }
+      label {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 12px;
+        font-weight: 500;
+        color: #3f3f46;
+      }
+      input {
+        width: 100%;
+        padding: 8px 10px;
+        border: 1px solid #d4d4d8;
+        border-radius: 6px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+      }
+      input:focus {
+        outline: none;
+        border-color: #2563eb;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 18px;
+      }
+      button {
+        border: none;
+        border-radius: 6px;
+        padding: 8px 14px;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .primary { background: #18181b; color: #ffffff; }
+      .primary:hover { background: #27272a; }
+      .secondary { background: #f4f4f5; color: #27272a; border: 1px solid #e4e4e7; }
+      .secondary:hover { background: #e4e4e7; }
+      #status {
+        margin-top: 14px;
+        font-size: 12px;
+        min-height: 18px;
+      }
+      .ok { color: #047857; }
+      .err { color: #b91c1c; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>Principia Extension Settings</h1>
+      <p class="desc">Connect this extension to your local Principia server. Copy the API token from Principia → Settings.</p>
+
+      <div class="field">
+        <label for="serverUrl">Local Server URL</label>
+        <input id="serverUrl" type="url" placeholder="http://127.0.0.1:4177" />
+      </div>
+
+      <div class="field">
+        <label for="apiToken">X-Principia-Token</label>
+        <input id="apiToken" type="password" placeholder="Paste your 64-char token from Principia Settings" />
+      </div>
+
+      <div class="actions">
+        <button id="saveBtn" class="primary" type="button">Save Settings</button>
+        <button id="testBtn" class="secondary" type="button">Test Connection</button>
+      </div>
+
+      <div id="status"></div>
+    </div>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Principia — Save arXiv</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        width: 320px;
+        padding: 14px;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+        background: #fafaf9;
+        color: #18181b;
+        font-size: 13px;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid #e7e5e4;
+      }
+      .brand {
+        font-weight: 600;
+        font-size: 14px;
+        letter-spacing: -0.01em;
+      }
+      .link-btn {
+        background: none;
+        border: none;
+        color: #52525b;
+        cursor: pointer;
+        font-size: 11px;
+        padding: 2px 4px;
+        text-decoration: underline;
+      }
+      .link-btn:hover { color: #18181b; }
+      .card {
+        background: #ffffff;
+        border: 1px solid #e7e5e4;
+        border-radius: 8px;
+        padding: 12px;
+      }
+      .status-title {
+        font-weight: 600;
+        margin: 0 0 4px 0;
+        line-height: 1.35;
+      }
+      .status-sub {
+        margin: 0;
+        color: #52525b;
+        font-size: 12px;
+        line-height: 1.4;
+        word-break: break-word;
+      }
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+      }
+      .ok { color: #047857; }
+      .warn { color: #b45309; }
+      .err { color: #b91c1c; }
+      .actions {
+        margin-top: 10px;
+        display: flex;
+        gap: 8px;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: none;
+        border-radius: 6px;
+        padding: 7px 12px;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        background: #18181b;
+        color: #ffffff;
+        text-decoration: none;
+      }
+      .btn:hover { background: #27272a; }
+      .btn-secondary {
+        background: #f4f4f5;
+        color: #27272a;
+        border: 1px solid #e4e4e7;
+      }
+      .btn-secondary:hover { background: #e4e4e7; }
+      .spinner {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        border: 2px solid #d4d4d8;
+        border-top-color: #18181b;
+        border-radius: 50%;
+        animation: spin 0.7s linear infinite;
+        margin-right: 6px;
+        vertical-align: -2px;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <span class="brand">Principia</span>
+      <button id="open-options" class="link-btn" type="button">Options</button>
+    </div>
+    <div id="content" class="card">
+      <p class="status-sub"><span class="spinner"></span>Checking active tab...</p>
+    </div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
