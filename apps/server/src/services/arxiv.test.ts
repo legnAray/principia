@@ -116,6 +116,7 @@ describe('M3 arXiv Importer', () => {
     expect(paper.title).toBe('Attention Is All You Need');
     expect(paper.pdfFilename).toBe('Attention Is All You Need.pdf');
     expect(paper.source).toBe('arxiv');
+    expect(paper.readStatus).toBe('not_reading');
 
     // Verify polite User-Agent and unversioned latest PDF URL
     expect(fetchedUrls).toEqual([

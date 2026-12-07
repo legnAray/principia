@@ -8,6 +8,7 @@ import type {
   ImportLocalJsonRequest,
   PaperDetail,
   PaperMeta,
+  ReadStatus,
   SyncReport,
   SyncStatus,
   TagCount,
@@ -22,7 +23,11 @@ export interface FolderWithCount extends Folder {
 
 export interface PaperListResponse {
   papers: PaperMeta[];
-  counts: { total: number; unfiled: number };
+  counts: {
+    total: number;
+    unfiled: number;
+    byReadStatus: Record<ReadStatus, number>;
+  };
 }
 
 export interface SettingsInfo {
@@ -86,6 +91,7 @@ export const api = {
     folderId?: string;
     includeSubfolders?: boolean;
     tag?: string;
+    readStatus?: ReadStatus;
     q?: string;
     sort?: 'publishedDate' | 'createdAt' | 'title';
     order?: 'asc' | 'desc';
@@ -96,6 +102,7 @@ export const api = {
       sp.set('includeSubfolders', String(params.includeSubfolders));
     }
     if (params?.tag) sp.set('tag', params.tag);
+    if (params?.readStatus) sp.set('readStatus', params.readStatus);
     if (params?.q) sp.set('q', params.q);
     if (params?.sort) sp.set('sort', params.sort);
     if (params?.order) sp.set('order', params.order);

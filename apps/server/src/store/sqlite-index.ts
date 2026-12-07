@@ -1,13 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Folder, PaperMeta, TagCount, Taxonomy } from '@principia/shared';
+import type { Folder, PaperMeta, ReadStatus, TagCount, Taxonomy } from '@principia/shared';
 import type { FsStore } from './fs-store.js';
 
 export interface PaperQueryOptions {
   folderId?: string;
   includeSubfolders?: boolean;
   tag?: string;
+  readStatus?: ReadStatus;
   q?: string;
   sort?: 'publishedDate' | 'createdAt' | 'title';
   order?: 'asc' | 'desc';
@@ -27,6 +28,7 @@ interface PaperRow {
   arxiv_id: string | null;
   source_url: string | null;
   pdf_filename: string;
+  read_status: ReadStatus;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -65,6 +67,7 @@ export class SqliteIndex {
         arxiv_id TEXT,
         source_url TEXT,
         pdf_filename TEXT NOT NULL,
+        read_status TEXT NOT NULL DEFAULT 'not_reading',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         deleted_at TEXT
@@ -105,6 +108,19 @@ export class SqliteIndex {
         arxiv_id
       );
     `);
+
+    // Migrate existing local SQLite caches created before read_status existed
+    const cols = this.db.prepare('PRAGMA table_info(papers)').all() as unknown as Array<{
+      name: string;
+    }>;
+    if (!cols.some((c) => c.name === 'read_status')) {
+      this.db.exec(
+        `ALTER TABLE papers ADD COLUMN read_status TEXT NOT NULL DEFAULT 'not_reading'`,
+      );
+    }
+    this.db.exec(
+      `CREATE INDEX IF NOT EXISTS idx_papers_read_status ON papers(deleted_at, read_status)`,
+    );
   }
 
   close(): void {
@@ -182,8 +198,8 @@ export class SqliteIndex {
         `
         INSERT INTO papers (
           id, title, authors_json, published_date, source, arxiv_id, source_url,
-          pdf_filename, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          pdf_filename, read_status, created_at, updated_at, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           title = excluded.title,
           authors_json = excluded.authors_json,
@@ -192,6 +208,7 @@ export class SqliteIndex {
           arxiv_id = excluded.arxiv_id,
           source_url = excluded.source_url,
           pdf_filename = excluded.pdf_filename,
+          read_status = excluded.read_status,
           created_at = excluded.created_at,
           updated_at = excluded.updated_at,
           deleted_at = excluded.deleted_at
@@ -206,6 +223,7 @@ export class SqliteIndex {
         meta.arxivId,
         meta.sourceUrl,
         meta.pdfFilename,
+        meta.readStatus ?? 'not_reading',
         meta.createdAt,
         meta.updatedAt,
         meta.deletedAt,
@@ -264,6 +282,7 @@ export class SqliteIndex {
       pdfFilename: row.pdf_filename,
       folderIds: folderRows.map((r) => r.folder_id),
       tags: tagRows.map((r) => r.tag),
+      readStatus: row.read_status ?? 'not_reading',
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       deletedAt: row.deleted_at,
@@ -284,7 +303,11 @@ export class SqliteIndex {
     return row ? this.hydratePaperRow(row) : null;
   }
 
-  countActivePapers(): { total: number; unfiled: number } {
+  countActivePapers(): {
+    total: number;
+    unfiled: number;
+    byReadStatus: Record<ReadStatus, number>;
+  } {
     const totalRow = this.db
       .prepare('SELECT COUNT(*) as cnt FROM papers WHERE deleted_at IS NULL')
       .get() as unknown as { cnt: number };
@@ -299,7 +322,29 @@ export class SqliteIndex {
           )
       `)
       .get() as unknown as { cnt: number };
-    return { total: Number(totalRow.cnt), unfiled: Number(unfiledRow.cnt) };
+    const statusRows = this.db
+      .prepare(
+        'SELECT read_status, COUNT(*) as cnt FROM papers WHERE deleted_at IS NULL GROUP BY read_status',
+      )
+      .all() as unknown as Array<{ read_status: ReadStatus; cnt: number }>;
+
+    const byReadStatus: Record<ReadStatus, number> = {
+      not_reading: 0,
+      to_read: 0,
+      in_progress: 0,
+      read: 0,
+    };
+    for (const r of statusRows) {
+      if (r.read_status in byReadStatus) {
+        byReadStatus[r.read_status] = Number(r.cnt);
+      }
+    }
+
+    return {
+      total: Number(totalRow.cnt),
+      unfiled: Number(unfiledRow.cnt),
+      byReadStatus,
+    };
   }
 
   private getDescendantFolderIds(rootFolderId: string): string[] {
@@ -368,6 +413,11 @@ export class SqliteIndex {
         )
       `);
       params.push(opts.tag.trim().toLowerCase());
+    }
+
+    if (opts.readStatus) {
+      where.push('p.read_status = ?');
+      params.push(opts.readStatus);
     }
 
     if (opts.q && opts.q.trim()) {

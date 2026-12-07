@@ -60,6 +60,34 @@ describe('M1 Library Server, Storage, Folders, Tags & SQLite Cache', () => {
     expect(paper.pdfFilename).toBe('Attention Is All You Need.pdf');
     expect(paper.tags).toEqual(['Transformer', 'NLP']);
     expect(paper.publishedDate).toBe('2017-06-12');
+    expect(paper.readStatus).toBe('not_reading');
+
+    // Update readStatus and verify query filtering & status counts
+    const statusPatch = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/papers/${paper.id}`,
+      payload: { readStatus: 'in_progress' },
+    });
+    expect(statusPatch.statusCode).toBe(200);
+    expect(statusPatch.json().readStatus).toBe('in_progress');
+
+    const filteredInProgress = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/papers?readStatus=in_progress',
+    });
+    expect(filteredInProgress.json().papers).toHaveLength(1);
+    expect(filteredInProgress.json().counts.byReadStatus).toEqual({
+      not_reading: 0,
+      to_read: 0,
+      in_progress: 1,
+      read: 0,
+    });
+
+    const filteredRead = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/papers?readStatus=read',
+    });
+    expect(filteredRead.json().papers).toHaveLength(0);
 
     // Verify PDF exists on disk with sanitized title name
     const paperDir = path.join(dataDir, 'papers', paper.id);
@@ -77,7 +105,7 @@ describe('M1 Library Server, Storage, Folders, Tags & SQLite Cache', () => {
     expect(rangeRes.rawPayload.toString('ascii')).toMatch(/^%PDF-1\.4/);
 
     // Verify reading progress does not alter meta.json updatedAt
-    const beforeUpdatedAt = paper.updatedAt;
+    const beforeUpdatedAt = statusPatch.json().updatedAt;
     const progRes = await ctx.app.inject({
       method: 'PUT',
       url: `/api/papers/${paper.id}/progress`,

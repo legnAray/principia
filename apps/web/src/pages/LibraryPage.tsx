@@ -10,7 +10,7 @@ import {
   Settings,
   X,
 } from 'lucide-react';
-import type { PaperMeta, SyncReport, TagCount } from '@principia/shared';
+import type { PaperMeta, ReadStatus, SyncReport, TagCount } from '@principia/shared';
 import { api, ApiError, type FolderWithCount } from '../api/client';
 import { FolderTree } from '../components/FolderTree';
 import { TagSidebar } from '../components/TagSidebar';
@@ -18,10 +18,19 @@ import { PaperTable, type SortKey } from '../components/PaperTable';
 import { LocalImportModal } from '../components/LocalImportModal';
 import { EditPaperModal } from '../components/EditPaperModal';
 import { SyncButtonModal } from '../components/SyncButtonModal';
+import { READ_STATUS_OPTIONS } from '../components/ReadStatusSelect';
 
 export function LibraryPage() {
   const [papers, setPapers] = useState<PaperMeta[]>([]);
-  const [counts, setCounts] = useState({ total: 0, unfiled: 0 });
+  const [counts, setCounts] = useState<{
+    total: number;
+    unfiled: number;
+    byReadStatus: Record<ReadStatus, number>;
+  }>({
+    total: 0,
+    unfiled: 0,
+    byReadStatus: { not_reading: 0, to_read: 0, in_progress: 0, read: 0 },
+  });
   const [folders, setFolders] = useState<FolderWithCount[]>([]);
   const [tags, setTags] = useState<TagCount[]>([]);
   const [loading, setLoading] = useState(true);
@@ -29,6 +38,7 @@ export function LibraryPage() {
   // Filters & sorting
   const [selectedFolderId, setSelectedFolderId] = useState<string>('all');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [selectedReadStatus, setSelectedReadStatus] = useState<ReadStatus | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [sort, setSort] = useState<SortKey>('publishedDate');
@@ -58,6 +68,7 @@ export function LibraryPage() {
           folderId: selectedFolderId,
           includeSubfolders: true,
           tag: selectedTag ?? undefined,
+          readStatus: selectedReadStatus ?? undefined,
           q: debouncedQuery || undefined,
           sort,
           order,
@@ -74,7 +85,7 @@ export function LibraryPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedFolderId, selectedTag, debouncedQuery, sort, order]);
+  }, [selectedFolderId, selectedTag, selectedReadStatus, debouncedQuery, sort, order]);
 
   useEffect(() => {
     void loadLibrary();
@@ -116,6 +127,17 @@ export function LibraryPage() {
     if (!ok) return;
     await api.deletePaper(paper.id);
     await loadLibrary();
+  };
+
+  const handleStatusChange = async (paper: PaperMeta, readStatus: ReadStatus) => {
+    setPapers((prev) => prev.map((p) => (p.id === paper.id ? { ...p, readStatus } : p)));
+    try {
+      await api.updatePaper(paper.id, { readStatus });
+      await loadLibrary();
+    } catch (err) {
+      console.error('[LibraryPage] Failed updating readStatus:', err);
+      await loadLibrary();
+    }
   };
 
   const handleRunSync = async () => {
@@ -321,7 +343,7 @@ export function LibraryPage() {
 
         {/* Main Content */}
         <main className="flex flex-1 flex-col overflow-hidden bg-white">
-          <div className="flex items-center justify-between border-b border-stone-100 px-6 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 px-6 py-2.5">
             <div className="flex items-center gap-2 text-xs text-zinc-500">
               <span className="font-semibold text-zinc-900">{activeFolderName}</span>
               {selectedTag && (
@@ -338,6 +360,46 @@ export function LibraryPage() {
               )}
               <span className="text-zinc-400">· {papers.length} shown</span>
             </div>
+
+            {/* Read Status Filter Pills */}
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setSelectedReadStatus(null)}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  selectedReadStatus === null
+                    ? 'bg-zinc-900 text-white'
+                    : 'bg-stone-100 text-zinc-600 hover:bg-stone-200'
+                }`}
+              >
+                All
+              </button>
+              {READ_STATUS_OPTIONS.map((opt) => {
+                const active = selectedReadStatus === opt.value;
+                const cnt = counts.byReadStatus?.[opt.value] ?? 0;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSelectedReadStatus(active ? null : opt.value)}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                      active
+                        ? 'bg-zinc-900 text-white'
+                        : 'bg-stone-100 text-zinc-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    <span
+                      className={`text-[10px] tabular-nums ${
+                        active ? 'text-zinc-300' : 'text-zinc-400'
+                      }`}
+                    >
+                      {cnt}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <PaperTable
@@ -349,6 +411,7 @@ export function LibraryPage() {
             onEditPaper={setEditingPaper}
             onDeletePaper={handleDeletePaper}
             onTagClick={(tag) => setSelectedTag(tag)}
+            onStatusChange={(paper, next) => void handleStatusChange(paper, next)}
           />
         </main>
       </div>
@@ -356,6 +419,7 @@ export function LibraryPage() {
       <LocalImportModal
         open={importOpen}
         folders={folders}
+        availableTags={tags}
         defaultFolderId={selectedFolderId}
         onClose={() => setImportOpen(false)}
         onImported={() => void loadLibrary()}
@@ -364,6 +428,7 @@ export function LibraryPage() {
       <EditPaperModal
         paper={editingPaper}
         folders={folders}
+        availableTags={tags}
         onClose={() => setEditingPaper(null)}
         onSaved={() => void loadLibrary()}
       />

@@ -10,11 +10,12 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { PaperDetail } from '@principia/shared';
+import type { PaperDetail, ReadStatus, TagCount } from '@principia/shared';
 import { api, type FolderWithCount } from '../api/client';
 import { PdfViewer, type PdfViewerHandle } from '../components/PdfViewer';
 import { EditPaperModal } from '../components/EditPaperModal';
 import { AcpChatDrawer } from '../components/AcpChatDrawer';
+import { ReadStatusSelect } from '../components/ReadStatusSelect';
 
 export function ReaderPage() {
   const { id } = useParams<{ id: string }>();
@@ -24,6 +25,7 @@ export function ReaderPage() {
 
   const [paper, setPaper] = useState<PaperDetail | null>(null);
   const [folders, setFolders] = useState<FolderWithCount[]>([]);
+  const [tags, setTags] = useState<TagCount[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,9 +49,14 @@ export function ReaderPage() {
     setLoading(true);
     setError(null);
     try {
-      const [detail, foldersRes] = await Promise.all([api.getPaper(id), api.listFolders()]);
+      const [detail, foldersRes, tagsRes] = await Promise.all([
+        api.getPaper(id),
+        api.listFolders(),
+        api.listTags(),
+      ]);
       setPaper(detail);
       setFolders(foldersRes.folders);
+      setTags(tagsRes.tags);
       setCurrentPage(detail.lastPage || 1);
       setPageInput(String(detail.lastPage || 1));
     } catch (err) {
@@ -257,8 +264,21 @@ export function ReaderPage() {
           </button>
         </div>
 
-        {/* Right: Edit Info + Chat toggle */}
+        {/* Right: Read Status + Edit Info + Chat toggle */}
         <div className="flex shrink-0 items-center gap-2">
+          <ReadStatusSelect
+            value={paper.readStatus ?? 'not_reading'}
+            onChange={(next: ReadStatus) => {
+              setPaper((prev) => (prev ? { ...prev, readStatus: next } : prev));
+              void api
+                .updatePaper(paper.id, { readStatus: next })
+                .then((updated) =>
+                  setPaper((prev) => (prev ? { ...prev, ...updated } : prev)),
+                )
+                .catch(() => {});
+            }}
+          />
+
           <button
             type="button"
             onClick={() => setEditOpen(true)}
@@ -326,9 +346,14 @@ export function ReaderPage() {
       <EditPaperModal
         paper={editOpen ? paper : null}
         folders={folders}
+        availableTags={tags}
         onClose={() => setEditOpen(false)}
         onSaved={(updated) => {
           setPaper((prev) => (prev ? { ...prev, ...updated } : prev));
+          void api
+            .listTags()
+            .then((res) => setTags(res.tags))
+            .catch(() => {});
         }}
       />
     </div>

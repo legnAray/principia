@@ -1,22 +1,37 @@
 import { useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
-import { sanitizePdfFilename, type PaperMeta } from '@principia/shared';
+import {
+  sanitizePdfFilename,
+  type PaperMeta,
+  type ReadStatus,
+  type TagCount,
+} from '@principia/shared';
 import { api, ApiError, type FolderWithCount } from '../api/client';
 import { flattenFolderOptions } from './FolderTree';
+import { ReadStatusSelect } from './ReadStatusSelect';
+import { TagPicker } from './TagPicker';
 
 interface EditPaperModalProps {
   paper: PaperMeta | null;
   folders: FolderWithCount[];
+  availableTags: TagCount[];
   onClose: () => void;
   onSaved: (paper: PaperMeta) => void;
 }
 
-export function EditPaperModal({ paper, folders, onClose, onSaved }: EditPaperModalProps) {
+export function EditPaperModal({
+  paper,
+  folders,
+  availableTags,
+  onClose,
+  onSaved,
+}: EditPaperModalProps) {
   const [title, setTitle] = useState('');
   const [authorsRaw, setAuthorsRaw] = useState('');
   const [publishedDate, setPublishedDate] = useState('');
+  const [readStatus, setReadStatus] = useState<ReadStatus>('not_reading');
   const [selectedFolders, setSelectedFolders] = useState<string[]>([]);
-  const [tagsRaw, setTagsRaw] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,8 +40,9 @@ export function EditPaperModal({ paper, folders, onClose, onSaved }: EditPaperMo
     setTitle(paper.title);
     setAuthorsRaw(paper.authors.join(', '));
     setPublishedDate(paper.publishedDate);
+    setReadStatus(paper.readStatus ?? 'not_reading');
     setSelectedFolders(paper.folderIds);
-    setTagsRaw(paper.tags.join(', '));
+    setSelectedTags(paper.tags);
     setError(null);
   }, [paper]);
 
@@ -55,11 +71,9 @@ export function EditPaperModal({ paper, folders, onClose, onSaved }: EditPaperMo
           .map((s) => s.trim())
           .filter(Boolean),
         publishedDate: publishedDate.trim(),
+        readStatus,
         folderIds: selectedFolders,
-        tags: tagsRaw
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
+        tags: selectedTags,
       });
       onSaved(updated);
       onClose();
@@ -101,18 +115,7 @@ export function EditPaperModal({ paper, folders, onClose, onSaved }: EditPaperMo
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-zinc-700">
-                Authors (comma-separated)
-              </label>
-              <input
-                type="text"
-                value={authorsRaw}
-                onChange={(e) => setAuthorsRaw(e.target.value)}
-                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500"
-              />
-            </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700">
                 Date (Earliest)
@@ -125,17 +128,30 @@ export function EditPaperModal({ paper, folders, onClose, onSaved }: EditPaperMo
                 className="w-full rounded-lg border border-stone-300 px-2.5 py-2 font-mono text-xs text-zinc-900 outline-none focus:border-blue-500"
               />
             </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700">Read Status</label>
+              <ReadStatusSelect value={readStatus} onChange={setReadStatus} size="form" />
+            </div>
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-700">
-              Tags (comma-separated)
+              Authors (comma-separated)
             </label>
             <input
               type="text"
-              value={tagsRaw}
-              onChange={(e) => setTagsRaw(e.target.value)}
+              value={authorsRaw}
+              onChange={(e) => setAuthorsRaw(e.target.value)}
               className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">Tags</label>
+            <TagPicker
+              availableTags={availableTags}
+              selectedTags={selectedTags}
+              onChange={setSelectedTags}
             />
           </div>
 

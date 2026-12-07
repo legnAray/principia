@@ -67,6 +67,10 @@ export function normalizeAuthors(authors: string[]): string[] {
 export const PaperSourceSchema = z.enum(['arxiv', 'local']);
 export type PaperSource = z.infer<typeof PaperSourceSchema>;
 
+export const READ_STATUS_VALUES = ['not_reading', 'to_read', 'in_progress', 'read'] as const;
+export const ReadStatusSchema = z.enum(READ_STATUS_VALUES);
+export type ReadStatus = z.infer<typeof ReadStatusSchema>;
+
 export const PaperMetaSchema = z.object({
   schemaVersion: z.literal(1).default(1),
   id: z.string().min(1),
@@ -79,6 +83,7 @@ export const PaperMetaSchema = z.object({
   pdfFilename: z.string().refine(isSafeBareFilename, 'Invalid bare PDF filename'),
   folderIds: z.array(z.string()).default([]),
   tags: z.array(z.string()).default([]),
+  readStatus: ReadStatusSchema.default('not_reading'),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   deletedAt: z.string().datetime().nullable().default(null),
@@ -267,6 +272,7 @@ export const ImportArxivRequestSchema = z.object({
   input: z.string().min(1),
   folderIds: z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),
+  readStatus: ReadStatusSchema.optional(),
 });
 export type ImportArxivRequest = z.infer<typeof ImportArxivRequestSchema>;
 
@@ -277,6 +283,7 @@ export const ImportLocalJsonRequestSchema = z.object({
   publishedDate: z.string().min(1),
   folderIds: z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),
+  readStatus: ReadStatusSchema.optional(),
 });
 export type ImportLocalJsonRequest = z.infer<typeof ImportLocalJsonRequestSchema>;
 
@@ -286,6 +293,7 @@ export const UpdatePaperRequestSchema = z.object({
   publishedDate: z.string().min(1).optional(),
   folderIds: z.array(z.string()).optional(),
   tags: z.array(z.string()).optional(),
+  readStatus: ReadStatusSchema.optional(),
 });
 export type UpdatePaperRequest = z.infer<typeof UpdatePaperRequestSchema>;
 

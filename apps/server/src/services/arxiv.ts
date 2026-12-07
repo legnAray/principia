@@ -200,6 +200,7 @@ export class ArxivService {
       pdfFilename,
       folderIds: validFolderIds,
       tags,
+      readStatus: req.readStatus ?? 'not_reading',
       createdAt: now,
       updatedAt: now,
       deletedAt: null,

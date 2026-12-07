@@ -7,7 +7,8 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import type { PaperMeta } from '@principia/shared';
+import type { PaperMeta, ReadStatus } from '@principia/shared';
+import { ReadStatusSelect } from './ReadStatusSelect';
 
 export type SortKey = 'publishedDate' | 'createdAt' | 'title';
 
@@ -20,6 +21,7 @@ interface PaperTableProps {
   onEditPaper: (paper: PaperMeta) => void;
   onDeletePaper: (paper: PaperMeta) => void;
   onTagClick: (tag: string) => void;
+  onStatusChange: (paper: PaperMeta, readStatus: ReadStatus) => void;
 }
 
 function formatAuthors(authors: string[]): string {
@@ -38,6 +40,7 @@ export function PaperTable({
   onEditPaper,
   onDeletePaper,
   onTagClick,
+  onStatusChange,
 }: PaperTableProps) {
   const renderSortIcon = (key: SortKey) => {
     if (sort !== key) return null;
@@ -85,7 +88,7 @@ export function PaperTable({
               </button>
             </th>
             <th className="w-48 px-3 py-2.5">Authors</th>
-            <th className="w-32 px-3 py-2.5">
+            <th className="w-28 px-3 py-2.5">
               <button
                 type="button"
                 onClick={() => onChangeSort('publishedDate')}
@@ -94,8 +97,9 @@ export function PaperTable({
                 Date {renderSortIcon('publishedDate')}
               </button>
             </th>
-            <th className="w-48 px-3 py-2.5">Tags</th>
-            <th className="w-24 px-3 py-2.5">Source</th>
+            <th className="w-32 px-3 py-2.5">Status</th>
+            <th className="w-44 px-3 py-2.5">Tags</th>
+            <th className="w-20 px-3 py-2.5">Source</th>
             <th className="w-20 py-2.5 pr-6 pl-2 text-right">Actions</th>
           </tr>
         </thead>
@@ -129,6 +133,12 @@ export function PaperTable({
               </td>
               <td className="px-3 py-3 font-mono text-xs text-zinc-500 tabular-nums">
                 {paper.publishedDate}
+              </td>
+              <td className="px-3 py-3">
+                <ReadStatusSelect
+                  value={paper.readStatus ?? 'not_reading'}
+                  onChange={(next) => onStatusChange(paper, next)}
+                />
               </td>
               <td className="px-3 py-3">
                 <div className="flex flex-wrap gap-1">

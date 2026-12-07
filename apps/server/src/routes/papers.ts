@@ -9,6 +9,7 @@ import { z } from 'zod';
 import {
   ImportArxivRequestSchema,
   ImportLocalJsonRequestSchema,
+  ReadStatusSchema,
   UpdatePaperRequestSchema,
 } from '@principia/shared';
 import { HttpError, type LibraryService } from '../services/library-service.js';
@@ -40,6 +41,7 @@ const QueryPapersSchema = z.object({
     .optional()
     .transform((v) => (v === undefined ? true : v === 'true')),
   tag: z.string().optional(),
+  readStatus: ReadStatusSchema.optional(),
   q: z.string().optional(),
   sort: z.enum(['publishedDate', 'createdAt', 'title']).optional(),
   order: z.enum(['asc', 'desc']).optional(),
@@ -162,12 +164,16 @@ export function registerPaperRoutes(
           throw new HttpError(400, 'Missing PDF file in multipart upload.');
         }
 
+        const parsedReadStatus = fields.readStatus
+          ? ReadStatusSchema.parse(fields.readStatus)
+          : undefined;
         const meta = await library.importLocalFromTempFile(tempFilePath, originalFilename, {
           title: fields.title ?? '',
           authors: parseStringArrayField(fields.authors),
           publishedDate: fields.publishedDate ?? '',
           folderIds: parseStringArrayField(fields.folderIds),
           tags: parseStringArrayField(fields.tags),
+          readStatus: parsedReadStatus,
         });
         return reply.code(201).send(meta);
       } finally {
@@ -184,6 +190,7 @@ export function registerPaperRoutes(
       publishedDate: body.publishedDate,
       folderIds: body.folderIds,
       tags: body.tags,
+      readStatus: body.readStatus,
     });
     return reply.code(201).send(meta);
   });

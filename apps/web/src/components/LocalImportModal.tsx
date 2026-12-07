@@ -1,12 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FolderInput, Upload, X } from 'lucide-react';
-import type { PaperMeta } from '@principia/shared';
+import type { PaperMeta, ReadStatus, TagCount } from '@principia/shared';
 import { api, ApiError, type FolderWithCount } from '../api/client';
 import { flattenFolderOptions } from './FolderTree';
+import { ReadStatusSelect } from './ReadStatusSelect';
+import { TagPicker } from './TagPicker';
 
 interface LocalImportModalProps {
   open: boolean;
   folders: FolderWithCount[];
+  availableTags: TagCount[];
   defaultFolderId?: string;
   onClose: () => void;
   onImported: (paper: PaperMeta) => void;
@@ -20,6 +23,7 @@ function guessTitleFromPath(filePathOrName: string): string {
 export function LocalImportModal({
   open,
   folders,
+  availableTags,
   defaultFolderId,
   onClose,
   onImported,
@@ -32,14 +36,32 @@ export function LocalImportModal({
   const [publishedDate, setPublishedDate] = useState(() =>
     new Date().toISOString().slice(0, 10),
   );
+  const [readStatus, setReadStatus] = useState<ReadStatus>('not_reading');
   const [selectedFolders, setSelectedFolders] = useState<string[]>(() =>
     defaultFolderId && defaultFolderId !== 'all' && defaultFolderId !== 'unfiled'
       ? [defaultFolderId]
       : [],
   );
-  const [tagsRaw, setTagsRaw] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setSourcePath('');
+    setSelectedFile(null);
+    setTitle('');
+    setAuthorsRaw('');
+    setPublishedDate(new Date().toISOString().slice(0, 10));
+    setReadStatus('not_reading');
+    setSelectedFolders(
+      defaultFolderId && defaultFolderId !== 'all' && defaultFolderId !== 'unfiled'
+        ? [defaultFolderId]
+        : [],
+    );
+    setSelectedTags([]);
+    setError(null);
+  }, [open, defaultFolderId]);
 
   const folderOptions = useMemo(() => flattenFolderOptions(folders), [folders]);
 
@@ -60,10 +82,6 @@ export function LocalImportModal({
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    const tags = tagsRaw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
 
     try {
       let paper: PaperMeta;
@@ -77,7 +95,8 @@ export function LocalImportModal({
           authors,
           publishedDate: publishedDate.trim(),
           folderIds: selectedFolders,
-          tags,
+          tags: selectedTags,
+          readStatus,
         });
       } else {
         if (!selectedFile) {
@@ -88,7 +107,8 @@ export function LocalImportModal({
         fd.append('authors', JSON.stringify(authors));
         fd.append('publishedDate', publishedDate.trim());
         fd.append('folderIds', JSON.stringify(selectedFolders));
-        fd.append('tags', JSON.stringify(tags));
+        fd.append('tags', JSON.stringify(selectedTags));
+        fd.append('readStatus', readStatus);
         fd.append('file', selectedFile);
         paper = await api.importLocalByFile(fd);
       }
@@ -198,19 +218,7 @@ export function LocalImportModal({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-medium text-zinc-700">
-                Authors (comma-separated)
-              </label>
-              <input
-                type="text"
-                placeholder="Ashish Vaswani, Noam Shazeer"
-                value={authorsRaw}
-                onChange={(e) => setAuthorsRaw(e.target.value)}
-                className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500"
-              />
-            </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-zinc-700">
                 Date <span className="text-red-500">*</span>
@@ -223,18 +231,33 @@ export function LocalImportModal({
                 className="w-full rounded-lg border border-stone-300 px-2.5 py-2 font-mono text-xs text-zinc-900 outline-none focus:border-blue-500"
               />
             </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-700">
+                Read Status
+              </label>
+              <ReadStatusSelect value={readStatus} onChange={setReadStatus} size="form" />
+            </div>
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-700">
-              Tags (comma-separated)
+              Authors (comma-separated)
             </label>
             <input
               type="text"
-              placeholder="llm, systems, inference"
-              value={tagsRaw}
-              onChange={(e) => setTagsRaw(e.target.value)}
+              placeholder="Ashish Vaswani, Noam Shazeer"
+              value={authorsRaw}
+              onChange={(e) => setAuthorsRaw(e.target.value)}
               className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-blue-500"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">Tags</label>
+            <TagPicker
+              availableTags={availableTags}
+              selectedTags={selectedTags}
+              onChange={setSelectedTags}
             />
           </div>
 

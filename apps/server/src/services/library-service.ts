@@ -13,6 +13,7 @@ import {
   type Folder,
   type PaperDetail,
   type PaperMeta,
+  type ReadStatus,
   type UpdateFolderRequest,
   type UpdatePaperRequest,
 } from '@principia/shared';
@@ -38,6 +39,7 @@ export interface LocalImportFields {
   publishedDate: string;
   folderIds?: string[];
   tags?: string[];
+  readStatus?: ReadStatus;
 }
 
 export class LibraryService {
@@ -52,7 +54,7 @@ export class LibraryService {
 
   listPapers(query: PaperQueryOptions): {
     papers: PaperMeta[];
-    counts: { total: number; unfiled: number };
+    counts: { total: number; unfiled: number; byReadStatus: Record<ReadStatus, number> };
   } {
     const papers = this.index.queryPapers(query);
     const counts = this.index.countActivePapers();
@@ -180,6 +182,7 @@ export class LibraryService {
       pdfFilename,
       folderIds,
       tags: cleaned.tags,
+      readStatus: fields.readStatus ?? 'not_reading',
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -236,6 +239,7 @@ export class LibraryService {
       pdfFilename,
       folderIds,
       tags: cleaned.tags,
+      readStatus: fields.readStatus ?? 'not_reading',
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -287,6 +291,7 @@ export class LibraryService {
       pdfFilename,
       folderIds,
       tags: cleaned.tags,
+      readStatus: fields.readStatus ?? 'not_reading',
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -351,6 +356,7 @@ export class LibraryService {
       publishedDate: nextPublishedDate,
       folderIds: nextFolderIds,
       tags: nextTags,
+      readStatus: patch.readStatus ?? existing.readStatus ?? 'not_reading',
       pdfFilename: nextPdfFilename,
       updatedAt: new Date().toISOString(),
     };
