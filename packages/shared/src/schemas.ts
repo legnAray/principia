@@ -313,6 +313,7 @@ export type UpdateFolderRequest = z.infer<typeof UpdateFolderRequestSchema>;
 export type ChatConnectionState = 'connecting' | 'ready' | 'running' | 'idle' | 'error';
 
 export type WsClientEvent =
+  | { type: 'connect' }
   | { type: 'prompt'; text: string }
   | { type: 'cancel' }
   | { type: 'permission_response'; requestId: string; optionId?: string; cancelled?: boolean }

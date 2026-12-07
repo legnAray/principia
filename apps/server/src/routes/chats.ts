@@ -12,6 +12,7 @@ const CreateChatBodySchema = z.object({
 });
 
 const WsClientEventSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('connect') }),
   z.object({ type: z.literal('prompt'), text: z.string() }),
   z.object({ type: z.literal('cancel') }),
   z.object({
@@ -80,11 +81,12 @@ export function registerChatRoutes(
     },
   );
 
-  app.get<{ Params: { chatId: string } }>(
+  app.get<{ Params: { chatId: string }; Querystring: { autoConnect?: string } }>(
     '/api/chats/:chatId/ws',
     { websocket: true },
     (socket, req) => {
       const { chatId } = req.params;
+      const autoConnect = req.query?.autoConnect !== 'false';
       let unsubscribe: (() => void) | null = null;
 
       const safeSend = (payload: unknown) => {
@@ -94,7 +96,7 @@ export function registerChatRoutes(
       };
 
       void acpManager
-        .subscribe(chatId, (event) => safeSend(event))
+        .subscribe(chatId, (event) => safeSend(event), { autoConnect })
         .then((unsub) => {
           unsubscribe = unsub;
         })

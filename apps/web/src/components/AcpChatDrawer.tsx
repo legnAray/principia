@@ -5,13 +5,17 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import {
   AlertCircle,
+  ArrowLeft,
   Bot,
   Brain,
   ChevronDown,
   ChevronRight,
+  Clock,
   Cpu,
   Folder,
   Loader2,
+  MessageSquare,
+  Play,
   Plus,
   Send,
   Shield,
@@ -359,6 +363,7 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
   const [selectedAgentId, setSelectedAgentId] = useState<string>('');
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [activeChat, setActiveChat] = useState<ChatRecord | null>(null);
+  const [autoConnectActiveChat, setAutoConnectActiveChat] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [connState, setConnState] = useState<ChatConnectionState>('idle');
   const [statusNote, setStatusNote] = useState<string | null>(null);
@@ -369,6 +374,7 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
   const [pendingPermissions, setPendingPermissions] = useState<PendingPermission[]>([]);
   const [input, setInput] = useState('');
   const [initializing, setInitializing] = useState(true);
+  const [creatingChat, setCreatingChat] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
@@ -379,14 +385,22 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
   }, []);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages, pendingPermissions, scrollToBottom]);
+    if (activeChat) {
+      scrollToBottom();
+    }
+  }, [activeChat, messages, pendingPermissions, scrollToBottom]);
 
-  // Load configured agents + existing chats for this paper
+  // Load configured agents + existing chat list without creating or starting any ACP session
   useEffect(() => {
     let cancelled = false;
     setInitializing(true);
     setErrorMsg(null);
+    setActiveChat(null);
+    setAutoConnectActiveChat(false);
+    setMessages([]);
+    setConnState('idle');
+    setConfigOptions([]);
+    setModes(null);
 
     const bootstrap = async () => {
       try {
@@ -398,33 +412,8 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
 
         setAgents(agentsFile.agents);
         setChats(chatsRes.chats);
-
-        if (chatsRes.chats.length > 0) {
-          const latest = await api.getChat(paper.id, chatsRes.chats[0].id);
-          if (cancelled) return;
-          setActiveChat(latest);
-          setSelectedAgentId(latest.agentId);
-          setMessages(latest.messages);
-        } else {
-          const defaultId = agentsFile.defaultAgentId || agentsFile.agents[0]?.id || '';
-          setSelectedAgentId(defaultId);
-          const created = await api.createChat(paper.id, defaultId || undefined);
-          if (cancelled) return;
-          setActiveChat(created);
-          setMessages([]);
-          setChats([
-            {
-              id: created.id,
-              paperId: created.paperId,
-              title: created.title,
-              agentId: created.agentId,
-              acpSessionId: created.acpSessionId,
-              createdAt: created.createdAt,
-              updatedAt: created.updatedAt,
-              messageCount: 0,
-            },
-          ]);
-        }
+        const defaultId = agentsFile.defaultAgentId || agentsFile.agents[0]?.id || '';
+        setSelectedAgentId(defaultId);
       } catch (err) {
         if (!cancelled) {
           setErrorMsg((err as Error).message);
@@ -440,7 +429,7 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
     };
   }, [paper.id]);
 
-  // Connect WebSocket for the active chat
+  // Connect WebSocket only when a chat is actively opened
   useEffect(() => {
     if (!activeChat?.id) return;
 
@@ -449,10 +438,10 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
     setConfigOptions([]);
     setModes(null);
     setUpdatingConfigId(null);
-    setConnState('connecting');
+    setConnState(autoConnectActiveChat ? 'connecting' : 'idle');
     setStatusNote(null);
 
-    const ws = new WebSocket(api.chatWsUrl(activeChat.id));
+    const ws = new WebSocket(api.chatWsUrl(activeChat.id, autoConnectActiveChat));
     wsRef.current = ws;
 
     ws.onmessage = (evt) => {
@@ -582,12 +571,16 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
 
       if (data.type === 'turn_complete') {
         if (data.title) {
+          const nextTitle = data.title;
+          setActiveChat((prev) =>
+            prev && prev.id === activeChat.id ? { ...prev, title: nextTitle } : prev,
+          );
           setChats((prev) =>
             prev.map((c) =>
               c.id === activeChat.id
                 ? {
                     ...c,
-                    title: data.title!,
+                    title: nextTitle,
                     updatedAt: new Date().toISOString(),
                     messageCount: c.messageCount + 2,
                   }
@@ -614,7 +607,7 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
         wsRef.current = null;
       }
     };
-  }, [activeChat?.id]);
+  }, [activeChat?.id, autoConnectActiveChat]);
 
   const sendWs = (payload: WsClientEvent) => {
     const ws = wsRef.current;
@@ -626,50 +619,76 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
     return true;
   };
 
+  const refreshChatList = async () => {
+    const listRes = await api.listChats(paper.id);
+    setChats(listRes.chats);
+  };
+
   const handleNewChat = async (agentIdOverride?: string) => {
+    if (creatingChat) return;
     const targetAgent = agentIdOverride ?? selectedAgentId;
     setErrorMsg(null);
-    const created = await api.createChat(paper.id, targetAgent || undefined);
-    setActiveChat(created);
-    setSelectedAgentId(created.agentId);
-    setMessages([]);
-    const listRes = await api.listChats(paper.id);
-    setChats(listRes.chats);
-    textareaRef.current?.focus();
-  };
-
-  const handleSelectChat = async (chatId: string) => {
-    if (chatId === activeChat?.id) return;
-    setErrorMsg(null);
-    const record = await api.getChat(paper.id, chatId);
-    setActiveChat(record);
-    setSelectedAgentId(record.agentId);
-    setMessages(record.messages);
-  };
-
-  const handleAgentChange = async (newAgentId: string) => {
-    setSelectedAgentId(newAgentId);
-    // Start a fresh chat with the chosen agent so the user immediately chats with that agent
-    if (!activeChat || activeChat.agentId !== newAgentId) {
-      await handleNewChat(newAgentId);
+    setCreatingChat(true);
+    try {
+      const created = await api.createChat(paper.id, targetAgent || undefined);
+      setAutoConnectActiveChat(true);
+      setActiveChat(created);
+      setSelectedAgentId(created.agentId);
+      setMessages([]);
+      await refreshChatList();
+      setTimeout(() => textareaRef.current?.focus(), 30);
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setCreatingChat(false);
     }
   };
 
-  const handleDeleteCurrentChat = async () => {
-    if (!activeChat) return;
+  const handleOpenExistingChat = async (chatId: string) => {
+    setErrorMsg(null);
+    try {
+      const record = await api.getChat(paper.id, chatId);
+      setAutoConnectActiveChat(false);
+      setActiveChat(record);
+      setSelectedAgentId(record.agentId);
+      setMessages(record.messages);
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    }
+  };
+
+  const handleBackToList = () => {
+    setActiveChat(null);
+    setAutoConnectActiveChat(false);
+    setMessages([]);
+    setConnState('idle');
+    setConfigOptions([]);
+    setModes(null);
+    setPendingPermissions([]);
+    setErrorMsg(null);
+    void refreshChatList().catch(() => {});
+  };
+
+  const handleDeleteChat = async (chatId: string) => {
     const ok = window.confirm('Delete this chat history?');
     if (!ok) return;
-    await api.deleteChat(paper.id, activeChat.id);
-    const listRes = await api.listChats(paper.id);
-    setChats(listRes.chats);
-    if (listRes.chats.length > 0) {
-      const next = await api.getChat(paper.id, listRes.chats[0].id);
-      setActiveChat(next);
-      setSelectedAgentId(next.agentId);
-      setMessages(next.messages);
-    } else {
-      await handleNewChat(selectedAgentId);
+    await api.deleteChat(paper.id, chatId);
+    if (activeChat?.id === chatId) {
+      setActiveChat(null);
+      setAutoConnectActiveChat(false);
+      setMessages([]);
+      setConnState('idle');
+      setConfigOptions([]);
+      setModes(null);
+      setPendingPermissions([]);
     }
+    await refreshChatList();
+  };
+
+  const handleStartIdleSession = () => {
+    setErrorMsg(null);
+    setConnState('connecting');
+    sendWs({ type: 'connect' });
   };
 
   const handleSend = () => {
@@ -726,7 +745,9 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
   const showFallbackModeSelector =
     !hasModeConfigOption && modes !== null && modes.availableModes.length > 0;
 
-  const activeAgent = agents.find((a) => a.id === selectedAgentId);
+  const activeAgent = agents.find((a) => a.id === (activeChat?.agentId ?? selectedAgentId));
+  const agentNameById = (agentId: string) =>
+    agents.find((a) => a.id === agentId)?.name ?? agentId;
   const isRunning = connState === 'running';
 
   const statusDotColor =
@@ -736,22 +757,19 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
         ? 'bg-blue-500 animate-pulse'
         : connState === 'error'
           ? 'bg-red-500'
-          : 'bg-zinc-400';
+          : 'bg-zinc-300';
 
-  return (
-    <div className="flex h-full flex-col bg-white">
-      {/* Drawer Header */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-stone-200 bg-stone-50/70 px-3 py-2">
-        <div className="flex items-center gap-1.5">
-          <span
-            className={`h-2 w-2 shrink-0 rounded-full ${statusDotColor}`}
-            title={`Status: ${connState}${statusNote ? ` — ${statusNote}` : ''}`}
-          />
+  // View 1: Idle Chat List (no session started, no empty chat created on drawer open)
+  if (!activeChat) {
+    return (
+      <div className="flex h-full flex-col bg-white">
+        {/* List Header */}
+        <div className="flex items-center justify-between gap-2 border-b border-stone-200 bg-stone-50/70 px-3 py-2">
           <select
             value={selectedAgentId}
-            onChange={(e) => void handleAgentChange(e.target.value)}
-            aria-label="Select ACP Agent"
-            className="max-w-[140px] rounded-md border border-stone-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 outline-none focus:border-blue-500"
+            onChange={(e) => setSelectedAgentId(e.target.value)}
+            aria-label="Agent for new chat"
+            className="min-w-0 max-w-[165px] rounded-md border border-stone-200 bg-white px-2 py-1 text-xs font-medium text-zinc-700 outline-none focus:border-blue-500"
           >
             {agents.map((agent) => (
               <option key={agent.id} value={agent.id}>
@@ -759,50 +777,171 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            disabled={creatingChat || initializing}
+            onClick={() => void handleNewChat()}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+          >
+            {creatingChat ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Plus className="h-3.5 w-3.5" />
+            )}
+            New Chat
+          </button>
         </div>
 
-        <select
-          value={activeChat?.id ?? ''}
-          onChange={(e) => void handleSelectChat(e.target.value)}
-          aria-label="Select chat history"
-          className="min-w-0 flex-1 rounded-md border border-stone-200 bg-white px-2 py-1 text-xs text-zinc-700 outline-none focus:border-blue-500"
+        {/* List Body */}
+        <div className="flex-1 overflow-y-auto px-4 py-4">
+          {initializing ? (
+            <div className="flex h-full items-center justify-center gap-2 text-xs text-zinc-400">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading conversations...
+            </div>
+          ) : chats.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center px-4 text-center">
+              <div className="mb-3 rounded-full bg-stone-100 p-3 text-zinc-400">
+                <MessageSquare className="h-5 w-5" />
+              </div>
+              <p className="text-sm font-medium text-zinc-800">No conversations yet</p>
+              <p className="mt-1 max-w-xs text-xs text-zinc-400">
+                Start a new ACP session directly inside this paper&apos;s directory when you&apos;re ready.
+              </p>
+              <div className="mt-3 inline-flex max-w-full items-center gap-1.5 rounded-md bg-stone-100 px-2.5 py-1 font-mono text-[11px] text-zinc-500">
+                <Folder className="h-3 w-3 shrink-0" />
+                <span className="truncate">
+                  papers/{paper.id}/ ({paper.pdfFilename})
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={creatingChat}
+                onClick={() => void handleNewChat()}
+                className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New Chat with {agentNameById(selectedAgentId)}
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-1 pb-1">
+                <span className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase">
+                  Previous Conversations ({chats.length})
+                </span>
+                <span className="text-[11px] text-zinc-400">Not running</span>
+              </div>
+
+              {chats.map((chat) => (
+                <div
+                  key={chat.id}
+                  className="group flex items-start gap-2 rounded-lg border border-stone-200 bg-white p-3 transition-colors hover:border-stone-300 hover:bg-stone-50/80"
+                >
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenExistingChat(chat.id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="truncate text-xs font-medium text-zinc-900 group-hover:text-blue-600">
+                      {chat.title}
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                      <span className="inline-flex items-center gap-1 rounded bg-stone-100 px-1.5 py-0.5 font-medium text-zinc-600">
+                        <Bot className="h-2.5 w-2.5" />
+                        {agentNameById(chat.agentId)}
+                      </span>
+                      <span>
+                        {chat.messageCount} {chat.messageCount === 1 ? 'message' : 'messages'}
+                      </span>
+                      <span className="inline-flex items-center gap-0.5">
+                        <Clock className="h-2.5 w-2.5" />
+                        {new Date(chat.updatedAt).toLocaleString()}
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    title="Delete chat"
+                    onClick={() => void handleDeleteChat(chat.id)}
+                    className="rounded p-1 text-zinc-400 opacity-0 transition-opacity hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span className="whitespace-pre-wrap">{errorMsg}</span>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // View 2: Opened Conversation
+  return (
+    <div className="flex h-full flex-col bg-white">
+      {/* Active Chat Header */}
+      <div className="flex items-center gap-1.5 border-b border-stone-200 bg-stone-50/70 px-3 py-2">
+        <button
+          type="button"
+          onClick={handleBackToList}
+          title="Back to chat list"
+          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium text-zinc-600 hover:bg-stone-200/70 hover:text-zinc-900"
         >
-          {chats.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.title}
-            </option>
-          ))}
-        </select>
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Chats
+        </button>
+
+        <span className="h-4 w-px shrink-0 bg-stone-200" />
+
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span
+            className={`h-2 w-2 shrink-0 rounded-full ${statusDotColor}`}
+            title={`Status: ${connState}${statusNote ? ` — ${statusNote}` : ''}`}
+          />
+          <span className="shrink-0 rounded bg-stone-200/70 px-1.5 py-0.5 text-[11px] font-medium text-zinc-700">
+            {activeAgent?.name ?? activeChat.agentId}
+          </span>
+          <span
+            className="min-w-0 flex-1 truncate text-xs text-zinc-500"
+            title={activeChat.title}
+          >
+            {activeChat.title}
+          </span>
+        </div>
 
         <button
           type="button"
+          disabled={creatingChat}
           onClick={() => void handleNewChat()}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-zinc-800"
+          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-zinc-900 px-2 py-1 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
         >
           <Plus className="h-3.5 w-3.5" />
-          New Chat
+          New
         </button>
 
-        {activeChat && (
-          <button
-            type="button"
-            onClick={() => void handleDeleteCurrentChat()}
-            title="Delete current chat"
-            className="rounded-md p-1 text-zinc-400 hover:bg-stone-200/80 hover:text-red-600"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => void handleDeleteChat(activeChat.id)}
+          title="Delete current chat"
+          className="rounded-md p-1 text-zinc-400 hover:bg-stone-200/80 hover:text-red-600"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
       </div>
 
       {/* Messages Body */}
       <div className="flex-1 overflow-y-auto px-4 py-4">
-        {initializing ? (
-          <div className="flex h-full items-center justify-center gap-2 text-xs text-zinc-400">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Connecting ACP session...
-          </div>
-        ) : messages.length === 0 ? (
+        {messages.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-4 text-center">
             <div className="mb-3 rounded-full bg-stone-100 p-2.5 text-zinc-500">
               <Bot className="h-5 w-5" />
@@ -995,6 +1134,22 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
               </button>
             )}
           </div>
+
+          {connState === 'idle' &&
+            sortedConfigOptions.length === 0 &&
+            !showFallbackModeSelector && (
+              <div className="mt-2 flex items-center justify-between gap-2 border-t border-stone-200/70 pt-2 text-[11px] text-zinc-400">
+                <span>Session not started — send a message to resume, or start now for model controls.</span>
+                <button
+                  type="button"
+                  onClick={handleStartIdleSession}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-stone-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 hover:bg-stone-100"
+                >
+                  <Play className="h-2.5 w-2.5 fill-current" />
+                  Start
+                </button>
+              </div>
+            )}
 
           {(sortedConfigOptions.length > 0 || showFallbackModeSelector) && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-stone-200/70 pt-2">

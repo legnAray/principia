@@ -243,9 +243,10 @@ export const api = {
     );
   },
 
-  chatWsUrl(chatId: string): string {
+  chatWsUrl(chatId: string, autoConnect = true): string {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${window.location.host}/api/chats/${encodeURIComponent(chatId)}/ws`;
+    const qs = autoConnect ? '' : '?autoConnect=false';
+    return `${proto}//${window.location.host}/api/chats/${encodeURIComponent(chatId)}/ws${qs}`;
   },
 
   // Google Drive Sync

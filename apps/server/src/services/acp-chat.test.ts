@@ -465,7 +465,7 @@ describe('M2 ACP Chat Subsystem', () => {
     expect(savedChat.messages[1].parts[0].text).toBe('I will check the paper directory first.');
     expect(savedChat.messages[1].parts[3].text).toContain('Deep Residual Learning.pdf');
 
-    // Verify chat2 remained isolated & empty
+    // Verify chat2 remained isolated & empty, and autoConnect=false stays idle without spawning
     const savedChat2 = (
       await ctx.app.inject({
         method: 'GET',
@@ -473,5 +473,16 @@ describe('M2 ACP Chat Subsystem', () => {
       })
     ).json();
     expect(savedChat2.messages).toHaveLength(0);
+
+    const idleEvents: WsServerEvent[] = [];
+    const unsubIdle = await ctx.acpManager.subscribe(
+      chat2.id,
+      (ev) => idleEvents.push(ev),
+      { autoConnect: false },
+    );
+    await new Promise((r) => setTimeout(r, 80));
+    unsubIdle();
+    expect(idleEvents).toHaveLength(1);
+    expect(idleEvents[0]).toMatchObject({ type: 'status', state: 'idle' });
   });
 });

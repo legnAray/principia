@@ -277,7 +277,11 @@ export class AcpManager {
     });
   }
 
-  async subscribe(chatId: string, sink: EventSink): Promise<() => void> {
+  async subscribe(
+    chatId: string,
+    sink: EventSink,
+    options?: { autoConnect?: boolean },
+  ): Promise<() => void> {
     const chat = await this.chatStore.findChatById(chatId);
     if (!chat) {
       throw new Error(`Chat "${chatId}" not found.`);
@@ -305,8 +309,8 @@ export class AcpManager {
       sink(pending.event);
     }
 
-    // Eagerly connect ACP runtime in background if idle and not connected yet
-    if (!rt.conn && !rt.initPromise) {
+    // Only eagerly connect ACP subprocess when requested (e.g. + New Chat)
+    if (options?.autoConnect !== false && !rt.conn && !rt.initPromise) {
       void this.ensureConnected(rt).catch((err) => {
         this.broadcast(rt, { type: 'error', message: (err as Error).message });
       });
@@ -325,6 +329,11 @@ export class AcpManager {
     }
     const rt = await this.getOrCreateRuntime(chat);
     rt.lastActivityAt = Date.now();
+
+    if (event.type === 'connect') {
+      await this.ensureConnected(rt);
+      return;
+    }
 
     if (event.type === 'permission_response') {
       const pending = rt.pendingPermissions.get(event.requestId);
