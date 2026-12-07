@@ -259,6 +259,45 @@ function groupMessageSegments(parts: ChatMessagePart[]): RenderSegment[] {
   return segments;
 }
 
+function formatElapsed(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
+function TurnProgressIndicator({
+  label,
+  startedAt,
+}: {
+  label: string;
+  startedAt: string;
+}) {
+  const [elapsedSec, setElapsedSec] = useState(() =>
+    Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000)),
+  );
+
+  useEffect(() => {
+    const startMs = new Date(startedAt).getTime();
+    const tick = () => {
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [startedAt]);
+
+  return (
+    <div className="flex items-center gap-2 px-1 py-1 text-xs text-zinc-500">
+      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-500" />
+      <span>{label}</span>
+      <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+        {formatElapsed(elapsedSec)}
+      </span>
+    </div>
+  );
+}
+
 function ActivityGroup({
   items,
   isActiveTurn,
@@ -990,6 +1029,15 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
 
               const segments = groupMessageSegments(getMessageParts(msg));
               const isLatestActive = isRunning && messages[messages.length - 1]?.id === msg.id;
+              const lastSegment = segments[segments.length - 1];
+              const hasActiveTool = Boolean(
+                msg.toolCalls?.some((t) => t.status === 'in_progress' || t.status === 'pending'),
+              );
+              const progressLabel = hasActiveTool
+                ? 'Running tool...'
+                : lastSegment?.kind === 'text'
+                  ? 'Generating response...'
+                  : 'Thinking / waiting for model...';
 
               return (
                 <div key={msg.id} className="space-y-2">
@@ -1029,11 +1077,8 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
                     );
                   })}
 
-                  {segments.length === 0 && isLatestActive && (
-                    <div className="flex items-center gap-2 px-1 py-1 text-xs text-zinc-400">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Working...
-                    </div>
+                  {isLatestActive && pendingPermissions.length === 0 && (
+                    <TurnProgressIndicator label={progressLabel} startedAt={msg.createdAt} />
                   )}
                 </div>
               );
