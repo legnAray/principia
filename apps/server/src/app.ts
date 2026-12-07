@@ -216,8 +216,13 @@ export async function createPrincipiaApp(options?: {
     });
 
     app.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/') || req.url === '/api') {
-        return reply.code(404).send({ error: `API route not found: ${req.url}` });
+      if (
+        req.url.startsWith('/api/') ||
+        req.url === '/api' ||
+        req.url.startsWith('/pdfjs/') ||
+        req.url.startsWith('/assets/')
+      ) {
+        return reply.code(404).send({ error: `Not found: ${req.url}` });
       }
       return reply.sendFile('index.html');
     });

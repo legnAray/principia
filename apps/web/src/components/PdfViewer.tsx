@@ -287,8 +287,14 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
     pageTextCacheRef.current.clear();
     restoredInitialPageRef.current = false;
 
+    const pdfjsAssetBase = `${window.location.origin}/pdfjs`;
     const loadingTask = pdfjsLib.getDocument({
       url: pdfUrl,
+      wasmUrl: `${pdfjsAssetBase}/wasm/`,
+      iccUrl: `${pdfjsAssetBase}/iccs/`,
+      cMapUrl: `${pdfjsAssetBase}/cmaps/`,
+      cMapPacked: true,
+      standardFontDataUrl: `${pdfjsAssetBase}/standard_fonts/`,
       disableRange: false,
       disableStream: false,
     });
