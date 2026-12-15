@@ -8,6 +8,7 @@ import {
   type AcpConfigOption,
   type AcpModeState,
   type AgentConfig,
+  type ChatAttachment,
   type ChatConnectionState,
   type ChatMessage,
   type ChatRecord,
@@ -16,7 +17,7 @@ import {
   type WsServerEvent,
 } from '@principia/shared';
 import type { FsStore } from '../store/fs-store.js';
-import type { ChatStore } from './chat-store.js';
+import { MAX_CHAT_ATTACHMENTS_PER_MESSAGE, type ChatStore } from './chat-store.js';
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 const KILL_GRACE_MS = 3000;
@@ -48,6 +49,7 @@ interface ActiveChatRuntime {
   acpSessionId: string | null;
   configOptions: AcpConfigOption[];
   modes: AcpModeState | null;
+  supportsImages: boolean | null;
   state: ChatConnectionState;
   initPromise: Promise<void> | null;
   replaying: boolean;
@@ -263,6 +265,7 @@ export class AcpManager {
       type: 'session_config',
       configOptions: rt.configOptions,
       modes: rt.modes,
+      ...(rt.supportsImages !== null ? { supportsImages: rt.supportsImages } : {}),
     });
   }
 
@@ -298,11 +301,12 @@ export class AcpManager {
       agentId: rt.agent.id,
       acpSessionId: rt.acpSessionId,
     });
-    if (rt.configOptions.length > 0 || rt.modes) {
+    if (rt.configOptions.length > 0 || rt.modes || rt.supportsImages !== null) {
       sink({
         type: 'session_config',
         configOptions: rt.configOptions,
         modes: rt.modes,
+        ...(rt.supportsImages !== null ? { supportsImages: rt.supportsImages } : {}),
       });
     }
     for (const pending of rt.pendingPermissions.values()) {
@@ -370,7 +374,11 @@ export class AcpManager {
 
     if (event.type === 'prompt') {
       const text = event.text;
-      if (!text.trim()) return;
+      const attachmentIds = Array.from(new Set(event.attachmentIds ?? [])).slice(
+        0,
+        MAX_CHAT_ATTACHMENTS_PER_MESSAGE,
+      );
+      if (!text.trim() && attachmentIds.length === 0) return;
       if (rt.turnInProgress) {
         this.broadcast(rt, {
           type: 'error',
@@ -378,7 +386,7 @@ export class AcpManager {
         });
         return;
       }
-      await this.runPromptTurn(rt, text);
+      await this.runPromptTurn(rt, text, attachmentIds);
     }
   }
 
@@ -408,6 +416,7 @@ export class AcpManager {
       acpSessionId: chat.acpSessionId,
       configOptions: [],
       modes: null,
+      supportsImages: null,
       state: 'idle',
       initPromise: null,
       replaying: false,
@@ -507,6 +516,7 @@ export class AcpManager {
           clientInfo: { name: 'Principia', version: PRINCIPIA_VERSION },
           clientCapabilities: {},
         });
+        rt.supportsImages = Boolean(initRes.agentCapabilities?.promptCapabilities?.image);
 
         const chat = await this.chatStore.getChat(rt.paperId, rt.chatId);
         const savedSessionId = chat?.acpSessionId ?? null;
@@ -907,7 +917,11 @@ export class AcpManager {
     });
   }
 
-  private async runPromptTurn(rt: ActiveChatRuntime, text: string): Promise<void> {
+  private async runPromptTurn(
+    rt: ActiveChatRuntime,
+    text: string,
+    attachmentIds: string[] = [],
+  ): Promise<void> {
     try {
       await this.ensureConnected(rt);
     } catch (err) {
@@ -918,6 +932,28 @@ export class AcpManager {
     if (!rt.conn || !rt.acpSessionId) {
       this.broadcast(rt, { type: 'error', message: 'ACP session is not connected.' });
       return;
+    }
+
+    const loadedAttachments: Array<{ meta: ChatAttachment; data: Buffer }> = [];
+    if (attachmentIds.length > 0) {
+      if (rt.supportsImages === false) {
+        this.broadcast(rt, {
+          type: 'error',
+          message: `Agent "${rt.agent.name}" does not support image input.`,
+        });
+        return;
+      }
+      for (const attId of attachmentIds) {
+        const loaded = await this.chatStore.readAttachment(rt.paperId, rt.chatId, attId);
+        if (!loaded) {
+          this.broadcast(rt, {
+            type: 'error',
+            message: `Image attachment "${attId}" could not be found. Please re-attach it.`,
+          });
+          return;
+        }
+        loadedAttachments.push(loaded);
+      }
     }
 
     const chat = await this.chatStore.getChat(rt.paperId, rt.chatId);
@@ -931,13 +967,22 @@ export class AcpManager {
       id: `msg_${ulid()}`,
       role: 'user',
       content: text,
+      ...(loadedAttachments.length > 0
+        ? { attachments: loadedAttachments.map((a) => a.meta) }
+        : {}),
       createdAt: now,
     };
 
     // Update default title from the first user prompt
     if (chat.title === 'New Chat' || !chat.title.trim()) {
       const compact = text.trim().replace(/\s+/g, ' ');
-      chat.title = compact.length > 60 ? `${compact.slice(0, 60)}…` : compact;
+      if (compact) {
+        chat.title = compact.length > 60 ? `${compact.slice(0, 60)}…` : compact;
+      } else if (loadedAttachments.length === 1) {
+        chat.title = '[Image]';
+      } else if (loadedAttachments.length > 1) {
+        chat.title = `[${loadedAttachments.length} Images]`;
+      }
     }
 
     chat.messages.push(userMsg);
@@ -964,10 +1009,22 @@ export class AcpManager {
 
     let stopReason: string | undefined;
     try {
-      // Strictly verbatim user prompt — zero hidden prompt injection
+      const promptBlocks: acp.ContentBlock[] = [];
+      if (text.trim()) {
+        promptBlocks.push({ type: 'text', text });
+      }
+      for (const att of loadedAttachments) {
+        promptBlocks.push({
+          type: 'image',
+          mimeType: att.meta.mimeType,
+          data: att.data.toString('base64'),
+        });
+      }
+
+      // Strictly verbatim user prompt + attached images — zero hidden prompt injection
       const res = await rt.conn.agent.request(acp.methods.agent.session.prompt, {
         sessionId: rt.acpSessionId,
-        prompt: [{ type: 'text', text }],
+        prompt: promptBlocks,
       });
       stopReason = res.stopReason;
     } catch (err) {

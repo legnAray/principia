@@ -143,6 +143,15 @@ export const ToolCallRecordSchema = z.object({
 });
 export type ToolCallRecord = z.infer<typeof ToolCallRecordSchema>;
 
+export const ChatAttachmentSchema = z.object({
+  id: z.string().min(1),
+  kind: z.literal('image'),
+  mimeType: z.string().min(1),
+  filename: z.string().min(1),
+  size: z.number().int().nonnegative(),
+});
+export type ChatAttachment = z.infer<typeof ChatAttachmentSchema>;
+
 export const ChatMessagePartSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }),
   z.object({ type: z.literal('thought'), text: z.string() }),
@@ -154,6 +163,7 @@ export const ChatMessageSchema = z.object({
   id: z.string(),
   role: z.enum(['user', 'assistant', 'system']),
   content: z.string(),
+  attachments: z.array(ChatAttachmentSchema).optional(),
   thoughts: z.string().optional(),
   toolCalls: z.array(ToolCallRecordSchema).optional(),
   parts: z.array(ChatMessagePartSchema).optional(),
@@ -314,7 +324,7 @@ export type ChatConnectionState = 'connecting' | 'ready' | 'running' | 'idle' | 
 
 export type WsClientEvent =
   | { type: 'connect' }
-  | { type: 'prompt'; text: string }
+  | { type: 'prompt'; text: string; attachmentIds?: string[] }
   | { type: 'cancel' }
   | { type: 'permission_response'; requestId: string; optionId?: string; cancelled?: boolean }
   | {
@@ -337,6 +347,7 @@ export type WsServerEvent =
       type: 'session_config';
       configOptions: AcpConfigOption[];
       modes: AcpModeState | null;
+      supportsImages?: boolean;
     }
   | { type: 'user_message'; message: ChatMessage }
   | { type: 'system_message'; message: ChatMessage }

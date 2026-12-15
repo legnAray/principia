@@ -13,6 +13,7 @@ import {
   Clock,
   Cpu,
   Folder,
+  ImagePlus,
   Loader2,
   MessageSquare,
   Play,
@@ -24,6 +25,7 @@ import {
   Square,
   Terminal,
   Trash2,
+  X,
   Zap,
 } from 'lucide-react';
 import type {
@@ -32,6 +34,7 @@ import type {
   AcpSelectGroup,
   AcpSelectOption,
   AgentConfig,
+  ChatAttachment,
   ChatConnectionState,
   ChatMessage,
   ChatMessagePart,
@@ -49,6 +52,20 @@ interface AcpChatDrawerProps {
 }
 
 type PendingPermission = Extract<WsServerEvent, { type: 'permission_request' }>;
+
+interface DraftAttachment {
+  localId: string;
+  paperId: string;
+  chatId: string;
+  filename: string;
+  previewUrl: string;
+  status: 'uploading' | 'ready' | 'error';
+  uploaded?: ChatAttachment;
+  error?: string;
+}
+
+const MAX_ATTACHMENTS = 8;
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 function isSelectGroupArray(
   options: AcpSelectOption[] | AcpSelectGroup[],
@@ -409,15 +426,61 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [configOptions, setConfigOptions] = useState<AcpConfigOption[]>([]);
   const [modes, setModes] = useState<AcpModeState | null>(null);
+  const [supportsImages, setSupportsImages] = useState<boolean | null>(null);
   const [updatingConfigId, setUpdatingConfigId] = useState<string | null>(null);
   const [pendingPermissions, setPendingPermissions] = useState<PendingPermission[]>([]);
   const [input, setInput] = useState('');
+  const [draftAttachments, setDraftAttachments] = useState<DraftAttachment[]>([]);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; alt: string } | null>(null);
   const [initializing, setInitializing] = useState(true);
   const [creatingChat, setCreatingChat] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const activeChatIdRef = useRef<string | null>(null);
+  const draftAttachmentsRef = useRef<DraftAttachment[]>([]);
+  const removedDraftIdsRef = useRef<Set<string>>(new Set());
+
+  activeChatIdRef.current = activeChat?.id ?? null;
+  draftAttachmentsRef.current = draftAttachments;
+
+  const clearDraftAttachments = useCallback((deleteRemote: boolean) => {
+    const current = draftAttachmentsRef.current;
+    for (const item of current) {
+      removedDraftIdsRef.current.add(item.localId);
+      URL.revokeObjectURL(item.previewUrl);
+      if (deleteRemote && item.uploaded) {
+        void api
+          .deleteChatAttachment(item.paperId, item.chatId, item.uploaded.id)
+          .catch(() => {});
+      }
+    }
+    setDraftAttachments([]);
+  }, []);
+
+  // Cleanup any remaining preview ObjectURLs on unmount
+  useEffect(() => {
+    return () => {
+      for (const item of draftAttachmentsRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+    };
+  }, []);
+
+  // Close image lightbox on Escape
+  useEffect(() => {
+    if (!lightboxImage) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxImage(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxImage]);
 
   const scrollToBottom = useCallback(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
@@ -434,12 +497,15 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
     let cancelled = false;
     setInitializing(true);
     setErrorMsg(null);
+    clearDraftAttachments(true);
+    setLightboxImage(null);
     setActiveChat(null);
     setAutoConnectActiveChat(false);
     setMessages([]);
     setConnState('idle');
     setConfigOptions([]);
     setModes(null);
+    setSupportsImages(null);
 
     const bootstrap = async () => {
       try {
@@ -476,6 +542,7 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
     setPendingPermissions([]);
     setConfigOptions([]);
     setModes(null);
+    setSupportsImages(null);
     setUpdatingConfigId(null);
     setConnState(autoConnectActiveChat ? 'connecting' : 'idle');
     setStatusNote(null);
@@ -500,6 +567,9 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
       if (data.type === 'session_config') {
         setConfigOptions(data.configOptions);
         setModes(data.modes);
+        if (typeof data.supportsImages === 'boolean') {
+          setSupportsImages(data.supportsImages);
+        }
         setUpdatingConfigId(null);
         return;
       }
@@ -667,6 +737,7 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
     if (creatingChat) return;
     const targetAgent = agentIdOverride ?? selectedAgentId;
     setErrorMsg(null);
+    clearDraftAttachments(true);
     setCreatingChat(true);
     try {
       const created = await api.createChat(paper.id, targetAgent || undefined);
@@ -685,6 +756,7 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
 
   const handleOpenExistingChat = async (chatId: string) => {
     setErrorMsg(null);
+    clearDraftAttachments(true);
     try {
       const record = await api.getChat(paper.id, chatId);
       setAutoConnectActiveChat(false);
@@ -697,12 +769,14 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
   };
 
   const handleBackToList = () => {
+    clearDraftAttachments(true);
     setActiveChat(null);
     setAutoConnectActiveChat(false);
     setMessages([]);
     setConnState('idle');
     setConfigOptions([]);
     setModes(null);
+    setSupportsImages(null);
     setPendingPermissions([]);
     setErrorMsg(null);
     void refreshChatList().catch(() => {});
@@ -713,12 +787,14 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
     if (!ok) return;
     await api.deleteChat(paper.id, chatId);
     if (activeChat?.id === chatId) {
+      clearDraftAttachments(false);
       setActiveChat(null);
       setAutoConnectActiveChat(false);
       setMessages([]);
       setConnState('idle');
       setConfigOptions([]);
       setModes(null);
+      setSupportsImages(null);
       setPendingPermissions([]);
     }
     await refreshChatList();
@@ -730,12 +806,182 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
     sendWs({ type: 'connect' });
   };
 
+  const addImageFiles = useCallback(
+    async (files: File[]) => {
+      const targetChatId = activeChatIdRef.current;
+      if (!targetChatId || files.length === 0) return;
+
+      const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+      if (imageFiles.length === 0) return;
+
+      const remainingSlots = MAX_ATTACHMENTS - draftAttachmentsRef.current.length;
+      if (remainingSlots <= 0) {
+        setErrorMsg(`You can attach up to ${MAX_ATTACHMENTS} images per message.`);
+        return;
+      }
+
+      const accepted: File[] = [];
+      for (const file of imageFiles) {
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          setErrorMsg(`"${file.name || 'Image'}" exceeds the 10 MB size limit.`);
+          continue;
+        }
+        if (accepted.length >= remainingSlots) {
+          setErrorMsg(`You can attach up to ${MAX_ATTACHMENTS} images per message.`);
+          break;
+        }
+        accepted.push(file);
+      }
+
+      if (accepted.length === 0) return;
+      setErrorMsg(null);
+
+      const targetPaperId = paper.id;
+      for (const file of accepted) {
+        const localId = `draft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const previewUrl = URL.createObjectURL(file);
+        const filename = file.name || 'pasted-image.png';
+
+        setDraftAttachments((prev) => [
+          ...prev,
+          {
+            localId,
+            paperId: targetPaperId,
+            chatId: targetChatId,
+            filename,
+            previewUrl,
+            status: 'uploading',
+          },
+        ]);
+
+        void api
+          .uploadChatAttachment(targetPaperId, targetChatId, file)
+          .then((uploaded) => {
+            if (
+              activeChatIdRef.current !== targetChatId ||
+              removedDraftIdsRef.current.has(localId)
+            ) {
+              removedDraftIdsRef.current.delete(localId);
+              URL.revokeObjectURL(previewUrl);
+              void api
+                .deleteChatAttachment(targetPaperId, targetChatId, uploaded.id)
+                .catch(() => {});
+              return;
+            }
+            setDraftAttachments((prev) =>
+              prev.map((item) =>
+                item.localId === localId ? { ...item, status: 'ready', uploaded } : item,
+              ),
+            );
+          })
+          .catch((err) => {
+            if (
+              activeChatIdRef.current !== targetChatId ||
+              removedDraftIdsRef.current.has(localId)
+            ) {
+              removedDraftIdsRef.current.delete(localId);
+              URL.revokeObjectURL(previewUrl);
+              return;
+            }
+            setDraftAttachments((prev) =>
+              prev.map((item) =>
+                item.localId === localId
+                  ? { ...item, status: 'error', error: (err as Error).message || 'Upload failed' }
+                  : item,
+              ),
+            );
+          });
+      }
+    },
+    [paper.id],
+  );
+
+  const handleRemoveDraft = (localId: string) => {
+    const target = draftAttachmentsRef.current.find((d) => d.localId === localId);
+    if (!target) return;
+    removedDraftIdsRef.current.add(localId);
+    URL.revokeObjectURL(target.previewUrl);
+    setDraftAttachments((prev) => prev.filter((d) => d.localId !== localId));
+    if (target.uploaded) {
+      void api
+        .deleteChatAttachment(target.paperId, target.chatId, target.uploaded.id)
+        .catch(() => {});
+    }
+  };
+
+  const handleComposerPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const clipboard = e.clipboardData;
+    if (!clipboard) return;
+    const pastedImages: File[] = [];
+    for (const item of Array.from(clipboard.items)) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) pastedImages.push(file);
+      }
+    }
+    if (pastedImages.length === 0 && clipboard.files.length > 0) {
+      for (const file of Array.from(clipboard.files)) {
+        if (file.type.startsWith('image/')) pastedImages.push(file);
+      }
+    }
+    if (pastedImages.length === 0) return;
+
+    const plainText = clipboard.getData('text/plain');
+    if (!plainText) {
+      e.preventDefault();
+    }
+    void addImageFiles(pastedImages);
+  };
+
+  const handleComposerDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (e.dataTransfer.types.includes('Files')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      if (!isDragOver) setIsDragOver(true);
+    }
+  };
+
+  const handleComposerDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setIsDragOver(false);
+    }
+  };
+
+  const handleComposerDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
+    if (files.length > 0) {
+      void addImageFiles(files);
+    }
+  };
+
+  const hasUploadingDrafts = draftAttachments.some((d) => d.status === 'uploading');
+  const readyDraftAttachments = draftAttachments.filter(
+    (d): d is DraftAttachment & { uploaded: ChatAttachment } =>
+      d.status === 'ready' && Boolean(d.uploaded),
+  );
+  const imageUnsupportedBlocked = readyDraftAttachments.length > 0 && supportsImages === false;
+
   const handleSend = () => {
     const trimmed = input.trim();
-    if (!trimmed || connState === 'running') return;
+    const attachmentIds = readyDraftAttachments.map((d) => d.uploaded.id);
+    if (
+      (!trimmed && attachmentIds.length === 0) ||
+      connState === 'running' ||
+      hasUploadingDrafts ||
+      imageUnsupportedBlocked
+    ) {
+      return;
+    }
     setErrorMsg(null);
-    if (sendWs({ type: 'prompt', text: trimmed })) {
+    const payload: WsClientEvent =
+      attachmentIds.length > 0
+        ? { type: 'prompt', text: trimmed, attachmentIds }
+        : { type: 'prompt', text: trimmed };
+    if (sendWs(payload)) {
       setInput('');
+      clearDraftAttachments(false);
     }
   };
 
@@ -1018,10 +1264,38 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
               }
 
               if (msg.role === 'user') {
+                const msgAttachments = msg.attachments ?? [];
                 return (
                   <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[88%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-zinc-900 px-3.5 py-2 text-sm text-white">
-                      {msg.content}
+                    <div className="max-w-[88%] rounded-2xl rounded-tr-sm bg-zinc-900 px-3.5 py-2 text-sm text-white">
+                      {msgAttachments.length > 0 && (
+                        <div
+                          className={`flex flex-wrap gap-2 ${msg.content.trim() ? 'mb-2' : ''}`}
+                        >
+                          {msgAttachments.map((att) => {
+                            const url = api.chatAttachmentUrl(paper.id, activeChat.id, att.id);
+                            return (
+                              <button
+                                key={att.id}
+                                type="button"
+                                onClick={() => setLightboxImage({ url, alt: att.filename })}
+                                title={`Click to view ${att.filename}`}
+                                className="group relative overflow-hidden rounded-lg border border-white/15 bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                              >
+                                <img
+                                  src={url}
+                                  alt={att.filename}
+                                  loading="lazy"
+                                  className="max-h-40 max-w-[220px] object-contain transition-transform group-hover:scale-[1.02]"
+                                />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {msg.content.trim() && (
+                        <div className="whitespace-pre-wrap">{msg.content}</div>
+                      )}
                     </div>
                   </div>
                 );
@@ -1142,16 +1416,109 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
 
       {/* Input Footer + Native Harness Session Controls */}
       <div className="border-t border-stone-200 bg-white p-3">
-        <div className="rounded-xl border border-stone-300 bg-stone-50/50 p-2 focus-within:border-blue-500 focus-within:bg-white">
+        <div
+          onDragOver={handleComposerDragOver}
+          onDragLeave={handleComposerDragLeave}
+          onDrop={handleComposerDrop}
+          className={`rounded-xl border p-2 transition-colors focus-within:border-blue-500 focus-within:bg-white ${
+            isDragOver
+              ? 'border-blue-500 bg-blue-50/40 ring-2 ring-blue-200'
+              : 'border-stone-300 bg-stone-50/50'
+          }`}
+        >
+          {/* Draft Image Attachment Previews */}
+          {draftAttachments.length > 0 && (
+            <div className="mb-2 flex flex-wrap items-center gap-2 border-b border-stone-200/70 pb-2">
+              {draftAttachments.map((item) => (
+                <div
+                  key={item.localId}
+                  className={`group relative h-16 w-16 overflow-hidden rounded-lg border bg-white ${
+                    item.status === 'error' ? 'border-red-300 ring-1 ring-red-200' : 'border-stone-200'
+                  }`}
+                  title={item.error ? `${item.filename}: ${item.error}` : item.filename}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLightboxImage({ url: item.previewUrl, alt: item.filename })
+                    }
+                    className="block h-full w-full"
+                  >
+                    <img
+                      src={item.previewUrl}
+                      alt={item.filename}
+                      className={`h-full w-full object-cover ${
+                        item.status === 'uploading' ? 'opacity-50' : ''
+                      }`}
+                    />
+                  </button>
+                  {item.status === 'uploading' && (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/40">
+                      <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                    </div>
+                  )}
+                  {item.status === 'error' && (
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-red-600/90 px-1 py-0.5 text-center text-[9px] font-medium text-white">
+                      Failed
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveDraft(item.localId)}
+                    title="Remove image"
+                    className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-900/75 text-white hover:bg-zinc-900"
+                  >
+                    <X className="h-2.5 w-2.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {imageUnsupportedBlocked && (
+            <div className="mb-2 flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-800">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>This agent does not advertise image input support. Remove images to send.</span>
+            </div>
+          )}
+
           <div className="flex items-end gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                if (files.length > 0) {
+                  void addImageFiles(files);
+                }
+              }}
+            />
+            <button
+              type="button"
+              disabled={isRunning || initializing || supportsImages === false}
+              onClick={() => fileInputRef.current?.click()}
+              title={
+                supportsImages === false
+                  ? 'Current agent does not support image attachments'
+                  : 'Attach image (or paste with Ctrl+V / drag & drop)'
+              }
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 hover:bg-stone-200/70 hover:text-zinc-800 disabled:opacity-35"
+            >
+              <ImagePlus className="h-4 w-4" />
+            </button>
             <textarea
               ref={textareaRef}
               rows={2}
-              placeholder="Message agent in this paper's directory... (Enter to send, Shift+Enter for newline)"
+              placeholder="Message agent... (Enter to send, Shift+Enter for newline, Ctrl+V to paste image)"
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onPaste={handleComposerPaste}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   handleSend();
                 }
@@ -1171,7 +1538,12 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
               <button
                 type="button"
                 onClick={handleSend}
-                disabled={!input.trim() || initializing}
+                disabled={
+                  (!input.trim() && readyDraftAttachments.length === 0) ||
+                  initializing ||
+                  hasUploadingDrafts ||
+                  imageUnsupportedBlocked
+                }
                 title="Send message"
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 disabled:opacity-35"
               >
@@ -1332,6 +1704,31 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
           )}
         </div>
       </div>
+
+      {/* Image Preview Lightbox */}
+      {lightboxImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxImage(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6 backdrop-blur-xs"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage(null)}
+            title="Close preview (Esc)"
+            className="absolute top-4 right-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={lightboxImage.url}
+            alt={lightboxImage.alt}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-[90vw] rounded-lg object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }

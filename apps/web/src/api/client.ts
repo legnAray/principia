@@ -1,6 +1,7 @@
 import type {
   AgentConfig,
   AgentsFile,
+  ChatAttachment,
   ChatRecord,
   ChatSummary,
   Folder,
@@ -241,6 +242,29 @@ export const api = {
       `/api/papers/${encodeURIComponent(paperId)}/chats/${encodeURIComponent(chatId)}`,
       { method: 'DELETE' },
     );
+  },
+
+  uploadChatAttachment(paperId: string, chatId: string, file: File): Promise<ChatAttachment> {
+    const form = new FormData();
+    form.append('file', file, file.name || 'pasted-image.png');
+    return requestJson<ChatAttachment>(
+      `/api/papers/${encodeURIComponent(paperId)}/chats/${encodeURIComponent(chatId)}/attachments`,
+      {
+        method: 'POST',
+        body: form,
+      },
+    );
+  },
+
+  deleteChatAttachment(paperId: string, chatId: string, attachmentId: string): Promise<void> {
+    return requestJson<void>(
+      `/api/papers/${encodeURIComponent(paperId)}/chats/${encodeURIComponent(chatId)}/attachments/${encodeURIComponent(attachmentId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  chatAttachmentUrl(paperId: string, chatId: string, attachmentId: string): string {
+    return `/api/papers/${encodeURIComponent(paperId)}/chats/${encodeURIComponent(chatId)}/attachments/${encodeURIComponent(attachmentId)}`;
   },
 
   chatWsUrl(chatId: string, autoConnect = true): string {

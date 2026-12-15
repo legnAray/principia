@@ -63,7 +63,10 @@ rl.on('line', async (line) => {
       result: {
         protocolVersion: 1,
         agentInfo: { name: 'mock-acp-agent', version: '1.0.0' },
-        agentCapabilities: { loadSession: false },
+        agentCapabilities: {
+          loadSession: false,
+          promptCapabilities: { image: true },
+        },
       },
     });
     return;
@@ -187,7 +190,12 @@ rl.on('line', async (line) => {
 
   if (msg.method === 'session/prompt') {
     const sid = msg.params.sessionId;
-    const text = msg.params.prompt?.[0]?.text ?? '';
+    const blocks = Array.isArray(msg.params.prompt) ? msg.params.prompt : [];
+    const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\\n');
+    const images = blocks.filter((b) => b.type === 'image');
+    const imgSummary = images
+      .map((img) => img.mimeType + ':' + Buffer.from(img.data, 'base64').length)
+      .join(',');
 
     send({
       jsonrpc: '2.0',
@@ -272,7 +280,19 @@ rl.on('line', async (line) => {
         sessionId: sid,
         update: {
           sessionUpdate: 'agent_message_chunk',
-          content: { type: 'text', text: 'PDFs: ' + files.join(', ') + ' | perm=' + permOutcome + ' | echo=' + text },
+          content: {
+            type: 'text',
+            text:
+              'PDFs: ' +
+              files.join(', ') +
+              ' | perm=' +
+              permOutcome +
+              ' | imgs=' +
+              images.length +
+              (imgSummary ? '(' + imgSummary + ')' : '') +
+              ' | echo=' +
+              text,
+          },
         },
       },
     });
@@ -484,5 +504,161 @@ describe('M2 ACP Chat Subsystem', () => {
     unsubIdle();
     expect(idleEvents).toHaveLength(1);
     expect(idleEvents[0]).toMatchObject({ type: 'status', state: 'idle' });
+  });
+
+  it('uploads pasted images, serves them safely, forwards ACP ImageContent blocks, and cleans up on chat delete', async () => {
+    await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/agents',
+      payload: {
+        defaultAgentId: 'mock',
+        agents: [
+          {
+            id: 'mock',
+            name: 'Mock ACP',
+            command: process.execPath,
+            args: [mockAgentPath],
+            env: {},
+          },
+        ],
+      },
+    });
+
+    const paper = (
+      await ctx.app.inject({
+        method: 'POST',
+        url: '/api/papers/import-local',
+        payload: {
+          sourcePath: samplePdfPath,
+          title: 'Attention Is All You Need',
+          authors: ['Ashish Vaswani'],
+          publishedDate: '2017-06-12',
+        },
+      })
+    ).json();
+
+    const chat = (
+      await ctx.app.inject({
+        method: 'POST',
+        url: `/api/papers/${paper.id}/chats`,
+        payload: { agentId: 'mock' },
+      })
+    ).json();
+
+    // Valid minimal 1x1 PNG buffer
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+
+    const buildMultipart = (filename: string, contentType: string, body: Buffer) => {
+      const boundary = '----PrincipiaTestBoundary7MA4YWxkTrZu0gW';
+      const head = Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`,
+        'utf8',
+      );
+      const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+      return {
+        payload: Buffer.concat([head, body, tail]),
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      };
+    };
+
+    // 1. Reject spoofed non-image (SVG disguised as PNG)
+    const badUpload = buildMultipart(
+      'evil.png',
+      'image/png',
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>', 'utf8'),
+    );
+    const badRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/papers/${paper.id}/chats/${chat.id}/attachments`,
+      headers: badUpload.headers,
+      payload: badUpload.payload,
+    });
+    expect(badRes.statusCode).toBe(400);
+
+    // 2. Upload valid PNG screenshot
+    const goodUpload = buildMultipart('figure-4.png', 'image/png', pngBytes);
+    const upRes = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/papers/${paper.id}/chats/${chat.id}/attachments`,
+      headers: goodUpload.headers,
+      payload: goodUpload.payload,
+    });
+    expect(upRes.statusCode).toBe(201);
+    const att = upRes.json();
+    expect(att).toMatchObject({
+      kind: 'image',
+      mimeType: 'image/png',
+      filename: 'figure-4.png',
+      size: pngBytes.length,
+    });
+    expect(att.id).toMatch(/^att_/);
+
+    // 3. Fetch uploaded image back and verify headers + bytes
+    const getAttRes = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/papers/${paper.id}/chats/${chat.id}/attachments/${att.id}`,
+    });
+    expect(getAttRes.statusCode).toBe(200);
+    expect(getAttRes.headers['content-type']).toBe('image/png');
+    expect(getAttRes.headers['x-content-type-options']).toBe('nosniff');
+    expect(getAttRes.rawPayload.equals(pngBytes)).toBe(true);
+
+    // 4. Send image-only prompt first (verifies auto-title = "[Image]" & ACP ImageContent delivery)
+    const events: WsServerEvent[] = [];
+    const unsubscribe = await ctx.acpManager.subscribe(chat.id, (ev) => events.push(ev));
+    await ctx.acpManager.handleClientEvent(chat.id, {
+      type: 'prompt',
+      text: '',
+      attachmentIds: [att.id],
+    });
+    await ctx.acpManager.handleClientEvent(chat.id, {
+      type: 'prompt',
+      text: 'Explain this equation',
+      attachmentIds: [att.id],
+    });
+    unsubscribe();
+
+    const cfgEvents = events.filter(
+      (e): e is Extract<WsServerEvent, { type: 'session_config' }> => e.type === 'session_config',
+    );
+    expect(cfgEvents.some((e) => e.supportsImages === true)).toBe(true);
+
+    const savedChat = (
+      await ctx.app.inject({
+        method: 'GET',
+        url: `/api/papers/${paper.id}/chats/${chat.id}`,
+      })
+    ).json();
+    expect(savedChat.title).toBe('[Image]');
+    expect(savedChat.messages).toHaveLength(4);
+    expect(savedChat.messages[0].attachments).toEqual([att]);
+    expect(savedChat.messages[1].content).toContain(`imgs=1(image/png:${pngBytes.length})`);
+    expect(savedChat.messages[2].content).toBe('Explain this equation');
+    expect(savedChat.messages[2].attachments).toEqual([att]);
+    expect(savedChat.messages[3].content).toContain(`imgs=1(image/png:${pngBytes.length})`);
+    expect(savedChat.messages[3].content).toContain('echo=Explain this equation');
+
+    // Verify raw persisted JSON stays lightweight (does NOT embed base64 image data)
+    const rawChatJson = await fs.readFile(
+      path.join(dataDir, '.local', 'chats', paper.id, `${chat.id}.json`),
+      'utf8',
+    );
+    expect(rawChatJson).not.toContain(pngBytes.toString('base64'));
+
+    // 5. Deleting the chat also removes its attachment directory
+    const delRes = await ctx.app.inject({
+      method: 'DELETE',
+      url: `/api/papers/${paper.id}/chats/${chat.id}`,
+    });
+    expect(delRes.statusCode).toBe(204);
+
+    const afterDelGet = await ctx.app.inject({
+      method: 'GET',
+      url: `/api/papers/${paper.id}/chats/${chat.id}/attachments/${att.id}`,
+    });
+    expect(afterDelGet.statusCode).toBe(404);
   });
 });
