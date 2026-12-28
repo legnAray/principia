@@ -8,15 +8,15 @@
   - **arXiv Chromium Extension**: one-click save from `arxiv.org/abs/...` or `/pdf/...` (captures the earliest v1 `<published>` date + latest PDF).
   - **Manual Local PDF Import**: copy from a local filesystem path or upload via file picker.
 - **Zero-Latency Local Library**:
-  - Full local storage under `~/PrincipiaLibrary`, organized with nested **folders** and **tags**.
+  - Full local storage under `~/PrincipiaLibrary`, organized with nested **folders**, clickable **tags**, and **read status** (`Not Reading`, `To Read`, `In Progress`, `Read`).
   - PDFs are stored in isolated per-paper directories and automatically named after the paper title (`<Title>.pdf`).
   - Instant full-text search via a rebuildable local SQLite FTS5 cache.
 - **Pure PDF Reader + Native ACP Chat**:
-  - Distraction-free PDF.js reader with zoom, fit-width, outline/TOC, in-PDF search (`Ctrl+F`), and automatic page persistence.
-  - Click **Chat** to open a resizable side drawer running your unmodified local ACP agent (`codex`, `agy`, or any custom ACP runtime) directly inside that paper's directory (`cwd`), with native harness settings (model, reasoning effort, fast mode, approval mode) and collapsible tool-call timelines.
+  - Distraction-free PDF.js reader with local WASM/CMap/ICC support (JPEG 2000 & scanned PDFs), zoom, fit-width, outline/TOC, in-PDF search (`Ctrl+F`), and automatic page persistence.
+  - Click **Chat** to open a resizable side drawer running your unmodified local ACP agent (`codex`, `agy`, or any custom ACP runtime) directly inside that paper's directory (`cwd`), with native harness settings (model, reasoning effort, fast mode, approval mode), screenshot/image paste (`Ctrl+V` / drag-and-drop), and collapsible tool-call timelines.
 - **Compliant Manual Google Drive Sync (`drive.file`)**:
   - Explicit **Sync** button backed by Google Drive API with least-privilege `drive.file` scope (OAuth 2.0 + PKCE, self-hosted credentials, zero relay servers).
-  - Strictly syncs only `<Title>.pdf`, paper metadata, and folder taxonomy with MD5 checksum verification—local chat logs and agent-created files are never uploaded.
+  - Strictly syncs only `<Title>.pdf`, paper metadata (folders, tags, read status), and folder taxonomy with MD5 checksum verification—local chat logs, pasted chat images, and agent-created files are never uploaded.
 
 ---
 
@@ -101,3 +101,14 @@ To enable cross-computer sync with your own Google Drive:
 npm run typecheck
 npm test
 ```
+
+---
+
+## License
+
+Principia is licensed under the **[PolyForm Noncommercial License 1.0.0](./LICENSE)** (`PolyForm-Noncommercial-1.0.0`).
+
+- **Permitted**: Personal study, academic research, educational institutions, public research organizations, and other noncommercial uses.
+- **Not Permitted**: Commercial use without explicit written permission from the author.
+
+> Required Notice: Copyright 2026 legnAray (https://github.com/legnAray/principia)
