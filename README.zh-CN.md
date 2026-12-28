@@ -1,0 +1,175 @@
+# Principia
+
+[English](./README.md) | **简体中文**
+
+> **Principia** — 面向科研人员的本地优先（Local-first）论文库、纯净 PDF 阅读器与原生 ACP 本地 AI 工作台。
+
+## 核心功能
+
+- **两种简洁的论文入库方式**：
+  - **arXiv 浏览器插件（Chrome / Chromium）**：在 `arxiv.org/abs/...` 或 `/pdf/...` 页面一键收藏，自动抓取最早的 v1 发布日期（`<published>`）并下载最新 PDF。
+  - **本地 PDF 导入**：支持填写本地文件路径复制导入，或通过文件选择器上传。
+- **零延迟本地文献库**：
+  - 所有论文统一保存在本地 `~/PrincipiaLibrary`，按论文标题自动命名为 `<论文标题>.pdf`，不绑定私有数据库或格式。
+  - 支持多级**文件夹**、点击已有**标签**快速复用、**阅读状态**管理（Not Reading / To Read / In Progress / Read），以及基于本地 SQLite FTS5 的即时全文搜索。
+- **纯净 PDF 阅读器 + 原生本地 AI 陪读**：
+  - 无干扰 PDF.js 阅读器，内置本地离线 WASM / CMap / ICC / 标准字体资源（完整支持 JPEG 2000 论文插图、扫描件与中日韩字体），支持缩放、适宽、目录大纲、页内搜索（`Ctrl+F`）和自动记忆阅读页码。
+  - 点击 **Chat** 打开可拖拽调整宽度的侧边对话栏：默认停留在历史对话列表（不自动启动进程），点击 **New Chat** 或打开历史对话按需启动。
+  - 直接在当前论文目录内调用本机已登录的 ACP Agent（**Codex**、**Antigravity** 或任意自定义 ACP 运行时），无需手动上传 PDF，完整保留原生模型切换、思考强度、快速模式、权限审批等设置，并支持 **`Ctrl+V` 直接粘贴截图**、拖拽传图和点击大图预览。
+- **可控的手动 Google Drive 同步（`drive.file`）**：
+  - 仅使用最小权限的 `drive.file` scope（OAuth 2.0 + PKCE，自建个人凭据，不经过任何第三方中转服务器）。
+  - 严格只同步 `<论文标题>.pdf`、论文元数据（文件夹、标签、阅读状态）及文件夹结构，带 MD5 校验；聊天记录、粘贴的图片、本地 token 和 AI 临时文件绝不上传。
+
+---
+
+## 平台支持与前置条件
+
+| 平台 | 支持情况 | 说明 |
+| :--- | :--- | :--- |
+| **Linux（Ubuntu 等）** | 已实测支持 | 主要开发与日常使用环境 |
+| **macOS** | 理论兼容（未实测） | 标准 POSIX + Node 22+ + Chromium，暂未在 macOS 实机验证 |
+| **Windows** | 请使用 **WSL2** | 原生 Windows 尚未适配（`which` / `npx` 启动兼容问题），在 WSL2 内可按 Linux 运行 |
+
+### 环境要求
+- **Node.js >= 22.13**（推荐 Node 22 LTS 或 24+，需要内置 `node:sqlite`）
+- Chrome / Edge / Brave 等 Chromium 内核浏览器（用于可选的 arXiv 扩展）
+- 至少安装并登录好一个本地 ACP 兼容 CLI Agent，例如：
+  - **Codex CLI**（`codex`，通过 `@agentclientprotocol/codex-acp` 桥接）
+  - **Antigravity**（`agy acp`）
+
+---
+
+## 快速开始
+
+```bash
+git clone https://github.com/legnAray/principia.git
+cd principia
+npm ci
+npm run build
+npm start
+```
+
+启动后浏览器打开 **http://127.0.0.1:4177** 即可使用。
+
+- **数据目录**：默认 `~/PrincipiaLibrary`（可通过环境变量 `PRINCIPIA_DATA_DIR` 修改）
+- **端口**：默认 `4177`（可通过 `PRINCIPIA_PORT` 修改；修改端口后，浏览器插件中的 `Local Server URL` 和 Google OAuth 回调地址里的端口号也需要对应修改）
+- **需要代理访问 arXiv / Google Drive 时**：启动时请加上 `NODE_USE_ENV_PROXY=1`（确保 Node 内置 `fetch` 也走代理）：
+  ```bash
+  NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:7890 npm start
+  ```
+
+### 开发模式
+
+```bash
+npm run dev
+```
+
+同时启动 Fastify 后端（`http://127.0.0.1:4177`）与 Vite 前端开发服务（`http://127.0.0.1:5177`）。
+
+---
+
+## 配置本地 ACP Agent
+
+Principia 在 **Settings → Local ACP Agents** 中默认预置了 **Codex** 和 **Antigravity**：
+
+| Agent | Command | Arguments |
+| :--- | :--- | :--- |
+| **Codex** | `npx` | `-y @agentclientprotocol/codex-acp` |
+| **Antigravity** | `agy` | `acp` |
+
+1. 请先确保你已经在终端安装并完成 `codex` 或 `agy` 的账号登录。
+2. 进入 **Settings → Local ACP Agents** 选择默认 Agent。
+3. 如果某个 Agent 需要单独配置代理或其他环境变量（如 `HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY`），展开该 Agent 下的 **Environment Variables**，按行填写 `KEY=VALUE` 或直接粘贴 JSON 对象后保存。
+4. 点击 **Test Connection** 确认 ACP 握手成功。
+
+> **使用提示**：
+> - **首次使用 Codex**：`npx -y @agentclientprotocol/codex-acp` 首次运行时需要在线下载适配包，会等待约 10–20 秒，属于正常现象。
+> - **本地执行与权限确认**：ACP Agent 以本地进程运行在 `~/PrincipiaLibrary/papers/<paperId>/` 目录下（非云端沙盒）。当对话区弹出工具执行授权请求时，请确认命令内容后再点击 **Allow**。
+
+---
+
+## 安装 arXiv 浏览器插件（Chrome / Chromium）
+
+1. 确保已执行过 `npm run build`（会生成 `apps/extension/dist`）。
+2. 浏览器打开 `chrome://extensions`，开启右上角**开发者模式**，点击**加载已解压的扩展程序**，选择 `apps/extension/dist`。
+3. 打开 Principia 的 **Settings** 页面，复制本地 `X-Principia-Token`。
+4. 打开插件的 **选项（Options）** 页面，确认 `Local Server URL`（默认 `http://127.0.0.1:4177`），粘贴 Token 后点击 **Save Settings** → **Test Connection**。
+5. 之后在任意 `https://arxiv.org/abs/...` 或 `https://arxiv.org/pdf/...` 页面点击工具栏上的 Principia 图标即可一键收藏入库。
+
+---
+
+## 配置 Google Drive 手动同步（可选）
+
+同步功能完全可选，不配置也可 100% 纯本地使用。
+
+### 第一台电脑配置
+1. 前往 [Google Cloud Console](https://console.cloud.google.com/) 创建一个免费项目，并启用 **Google Drive API**。
+2. 进入 **API 和服务 → OAuth 同意屏幕（Google Auth Platform）**，按外部应用完成基础配置，并在 **受众群体（Audience）→ 测试用户** 中添加你自己的 Gmail。
+3. 在 **客户端（Clients）** 中创建一个 **OAuth 2.0 客户端 ID**（应用类型选 **Web 应用**），已获授权的重定向 URI 填写：
+   ```text
+   http://127.0.0.1:4177/api/sync/auth/callback
+   ```
+4. 将生成的 **Client ID** 和 **Client Secret** 填入 Principia 的 **Settings → Google Drive Manual Sync**，点击 **Save Credentials** → **Connect Google Drive** 完成授权，之后随时点击顶部 **Sync** 按钮同步即可。
+
+### 第二台电脑恢复与多机同步
+1. 在新电脑上安装并启动 Principia。
+2. 在 **Settings → Google Drive Manual Sync** 填入**同一套 Client ID 和 Client Secret**，并登录**同一个 Google 账号**。
+3. 点击 **Sync**，即可自动拉取全部论文 PDF、文件夹、标签和阅读状态（带 MD5 校验）。
+
+> **关于测试模式 7 天过期（`invalid_grant`）**：
+> 当 Google Cloud OAuth 应用处于**测试（Testing）**状态时，Google 会让 `refresh_token` 在 **7 天后失效**，届时点击同步会报错 `invalid_grant`。
+> - **快速恢复**：在 Settings 里直接点 **`Disconnect`**（不会清掉已保存的 Client ID 和 Secret），再点 **`Connect Google Drive`** 重新登录一次即可。
+> - **彻底避免过期**：在 Google Auth Platform 的**品牌（Branding）**页补全应用首页和隐私政策网址后，在**受众群体**里将状态**发布应用**切换为正式版（`drive.file` 属于非敏感权限，个人自用无需过安全审计），随后回到 Principia 点一次 `Disconnect` 再重新连接即可获得长期有效的 token。
+
+---
+
+## 本地数据目录结构
+
+所有用户数据均保存在 `~/PrincipiaLibrary`（与源码仓库完全分离）：
+
+```text
+~/PrincipiaLibrary/
+├── papers/
+│   └── <paperId>/
+│       ├── <论文标题>.pdf          # 会同步到 Google Drive（MD5 校验）
+│       ├── .meta/meta.json         # 会同步（标题、作者、文件夹、标签、阅读状态）
+│       └── ...                     # AI 在该目录生成的草稿/脚本仅保留在本地
+├── .meta/
+│   └── taxonomy.json               # 会同步（多级文件夹结构）
+└── .local/                         # 严格仅限本地 — 永不同步
+    ├── chats/                      # 本地聊天记录与粘贴的图片附件
+    ├── index.sqlite                # 本地全文搜索缓存（可在 Settings 点击 Rebuild Index 重建）
+    ├── agents.json                 # 本地 ACP Agent 配置与环境变量
+    ├── reading-progress.json       # 每篇论文的上次阅读页码
+    ├── server-token                # 扩展认证 Token（chmod 0600）
+    └── google-oauth.json           # Google OAuth 凭据与 Token（chmod 0600）
+```
+
+---
+
+## 常见问题排查
+
+- **开代理后 arXiv 导入或同步仍然超时**：请确认启动命令包含 `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:<端口> npm start`。如果是某个本地 AI Agent（如 `agy`）需要代理，请在 **Settings → Local ACP Agents → Environment Variables** 里为该 Agent 单独配置 `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`。
+- **手动动过磁盘目录后搜索结果不同步**：在 **Settings** 里点一次 **Rebuild Index** 即可从磁盘重建 SQLite 索引。
+- **同步提示 `invalid_grant`**：授权已过期（通常是测试模式满 7 天），在 **Settings** 里点 `Disconnect` 后重新 `Connect Google Drive` 即可。
+- **启动报错找不到 `node:sqlite`**：请升级 Node.js 至 **22.13+** 或 **24+**。
+
+---
+
+## 测试
+
+```bash
+npm run typecheck
+npm test
+```
+
+---
+
+## 许可协议（License）
+
+Principia 采用 **[PolyForm Noncommercial License 1.0.0](./LICENSE)**（`PolyForm-Noncommercial-1.0.0`）协议发布：
+
+- **允许**：个人学习、学术科研、高校与公共研究机构及其他非商业用途免费使用、修改和分享。
+- **禁止**：未经作者明确书面授权，不得用于任何商业用途。
+
+> Required Notice: Copyright 2026 legnAray (https://github.com/legnAray/principia)
