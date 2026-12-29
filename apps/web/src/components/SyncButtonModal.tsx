@@ -21,7 +21,7 @@ export function SyncButtonModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]">
-      <div className="w-full max-w-md rounded-xl border border-stone-200 bg-white shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-stone-200 bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-stone-200 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <Cloud className="h-4 w-4 text-zinc-600" />
@@ -71,8 +71,12 @@ export function SyncButtonModal({
                 )}
                 <span className="font-medium">
                   {report.consistent
-                    ? `Local and Google Drive are 100% consistent (${report.localActiveCount} papers).`
-                    : `Sync finished with ${report.failures.length} failure(s) — local/cloud may not match.`}
+                    ? `Sync complete (${report.localActiveCount} papers).`
+                    : report.failures.length
+                      ? `Sync finished with ${report.failures.length} failure(s) — local/cloud may not match.`
+                      : report.noteConflicts.some((item) => item.recovered)
+                        ? 'Sync finished. Review the recovered notes below.'
+                        : 'Local and cloud paper counts differ. Sync again.'}
                 </span>
               </div>
 
@@ -109,6 +113,31 @@ export function SyncButtonModal({
                   {report.localActiveCount} / {report.remoteActiveCount}
                 </span>
               </div>
+
+              {report.syncedNotePapers > 0 && (
+                <p className="text-zinc-600">Notes updated for {report.syncedNotePapers} paper(s).</p>
+              )}
+              {report.noteConflicts.length > 0 && (
+                <div className="rounded-lg bg-amber-50 p-3 text-amber-900">
+                  <p className="font-medium">Concurrent note edits kept for review</p>
+                  {report.noteConflicts.some((item) => item.recovered) && (
+                    <p className="mt-1">Some papers were deleted. Download their recovered notes here or later in Search notes. These copies stay on this device.</p>
+                  )}
+                  <div className="mt-1 max-h-24 overflow-y-auto">
+                    {report.noteConflicts.map(({ paperId, title, count, recovered }) => recovered ? (
+                      <a key={paperId} href={`/api/papers/${encodeURIComponent(paperId)}/notes/recovery`}
+                        download className="block truncate py-1 underline">
+                        Download Markdown · {title} ({count})
+                      </a>
+                    ) : (
+                      <Link key={paperId} to={`/papers/${encodeURIComponent(paperId)}?notes`}
+                        className="block truncate py-1 underline">
+                        {title} ({count})
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {report.failures.length > 0 && (
                 <div className="space-y-1.5">

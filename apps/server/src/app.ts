@@ -15,6 +15,8 @@ import {
   type ServerConfig,
 } from './config.js';
 import { FsStore } from './store/fs-store.js';
+import { PaperNotes } from './store/paper-notes.js';
+import { registerNoteRoutes } from './routes/notes.js';
 import { SqliteIndex } from './store/sqlite-index.js';
 import { HttpError, LibraryService } from './services/library-service.js';
 import { ArxivService } from './services/arxiv.js';
@@ -83,11 +85,12 @@ export async function createPrincipiaApp(options?: {
   const index = new SqliteIndex(config.indexPath);
   await index.rebuildFromDisk(fsStore);
 
-  const library = new LibraryService(fsStore, index);
+  const notes = new PaperNotes(fsStore, index);
+  const library = new LibraryService(fsStore, index, notes);
   const arxivService = new ArxivService(fsStore, index, options?.arxivFetch ?? fetch);
   const chatStore = new ChatStore(config);
   const acpManager = new AcpManager(fsStore, chatStore);
-  const syncService = new GDriveSyncService(fsStore, index, {
+  const syncService = new GDriveSyncService(fsStore, index, notes, {
     transportFactory: options?.driveTransportFactory,
     retryBaseDelayMs: options?.syncRetryBaseDelayMs,
   });
@@ -106,7 +109,7 @@ export async function createPrincipiaApp(options?: {
       }
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-Principia-Token'],
+    allowedHeaders: ['Content-Type', 'X-Principia-Token', 'Idempotency-Key'],
   });
 
   await app.register(fastifyMultipart, {
@@ -201,6 +204,7 @@ export async function createPrincipiaApp(options?: {
   });
 
   registerPaperRoutes(app, library, arxivService);
+  registerNoteRoutes(app, notes);
   registerTaxonomyRoutes(app, library);
   registerAgentRoutes(app, fsStore, acpManager);
   registerChatRoutes(app, fsStore, library, chatStore, acpManager);

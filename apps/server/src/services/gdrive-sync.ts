@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { google } from 'googleapis';
 import {
+  conflictingNoteKeys,
   isSafeBareFilename,
   PaperMetaSchema,
   SyncReportSchema,
@@ -23,6 +24,7 @@ import {
   computeFileMd5,
   type FsStore,
 } from '../store/fs-store.js';
+import { parseNoteFile, type NoteFile, type PaperNotes } from '../store/paper-notes.js';
 import type { SqliteIndex } from '../store/sqlite-index.js';
 import { HttpError } from './library-service.js';
 
@@ -321,6 +323,7 @@ export class GDriveSyncService {
   constructor(
     private readonly fsStore: FsStore,
     private readonly index: SqliteIndex,
+    private readonly notes: PaperNotes,
     private readonly options?: {
       transportFactory?: () => Promise<DriveTransport>;
       retryBaseDelayMs?: number;
@@ -550,6 +553,67 @@ export class GDriveSyncService {
     throw lastErr;
   }
 
+  private async downloadNoteSnapshots(
+    transport: DriveTransport,
+    paperId: string,
+    snapshots: DriveFileRecord[],
+    skipChecksum?: string,
+  ) {
+    const incoming: NoteFile[] = [];
+    for (const record of snapshots) {
+      if (skipChecksum && record.md5Checksum === skipChecksum) continue;
+      const buffer = await this.withRetry(async () => {
+        const bytes = await transport.downloadBuffer(record.id);
+        if (computeBufferMd5(bytes) !== record.md5Checksum) {
+          throw new Error('Notes checksum mismatch on download.');
+        }
+        return bytes;
+      });
+      incoming.push(parseNoteFile(paperId, buffer.toString('utf8')));
+    }
+    return incoming;
+  }
+
+  private async syncNotes(
+    transport: DriveTransport,
+    paperId: string,
+    snapshots: DriveFileRecord[],
+    ensureDirs: (id: string) => Promise<{ metaDirId: string }>,
+  ): Promise<{ changed: boolean; conflicts: number }> {
+    const local = await this.notes.read(paperId);
+    if (!snapshots.length && !local.notes.length && !local.retired.length) {
+      return { changed: false, conflicts: 0 };
+    }
+    const localMd5 = computeBufferMd5(serializeCanonicalJson(local));
+    const incoming = await this.downloadNoteSnapshots(transport, paperId, snapshots, localMd5);
+
+    // Re-read under the local write lock in case the user edited during download.
+    const merged = await this.notes.merge(paperId, incoming);
+    const content = serializeCanonicalJson(merged);
+    const md5 = computeBufferMd5(content);
+    // If retries produced identical copies, every device must keep the same one.
+    const copies = snapshots.filter((record) => record.md5Checksum === md5);
+    let keeper = copies.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)[0];
+    const changed = localMd5 !== md5 || !keeper || snapshots.length > 1;
+    if (!keeper) {
+      const { metaDirId } = await ensureDirs(paperId);
+      // Publish before retiring *only* the snapshots we read. Overwriting a
+      // shared Drive file would lose edits if two devices sync simultaneously.
+      // Concurrent publications are merged on the next sync.
+      keeper = await this.withRetry(() => transport.uploadJson({
+        name: 'notes.json',
+        parentId: metaDirId,
+        appProperties: { principiaApp: 'principia', principiaRole: 'paper-notes', paperId },
+        content,
+      }));
+      if (keeper.md5Checksum !== md5) throw new Error('Notes checksum mismatch on upload.');
+    }
+    for (const record of snapshots) {
+      if (record.id !== keeper.id) await this.withRetry(() => transport.trashFile(record.id));
+    }
+    return { changed, conflicts: conflictingNoteKeys(merged.notes).size };
+  }
+
   async runSync(): Promise<SyncReport> {
     if (this.syncing) {
       throw new HttpError(409, 'A sync is already in progress.', 'SYNC_IN_PROGRESS');
@@ -563,13 +627,15 @@ export class GDriveSyncService {
     let updatedMetadata = 0;
     let deletedPapers = 0;
     let taxonomyMerged = false;
+    let syncedNotePapers = 0;
+    const noteConflicts: SyncReport['noteConflicts'] = [];
 
     try {
       const transport = await this.createTransport();
 
       // 1. Scan strictly allowlisted local files:
       //    - .meta/taxonomy.json
-      //    - papers/<id>/.meta/meta.json
+      //    - papers/<id>/.meta/meta.json and validated .meta/notes.json
       //    - papers/<id>/<meta.pdfFilename> (for active papers)
       const localTaxonomy = await this.fsStore.readTaxonomy();
       const localMetas = await this.fsStore.listAllPaperMetas();
@@ -623,6 +689,7 @@ export class GDriveSyncService {
       const remotePaperMetaDirById = new Map<string, DriveFileRecord>();
       const remotePaperMetaById = new Map<string, DriveFileRecord>();
       const remotePaperPdfById = new Map<string, DriveFileRecord>();
+      const remoteNotes = new Map<string, DriveFileRecord[]>();
 
       for (const f of remoteFiles) {
         const role = f.appProperties.principiaRole;
@@ -634,6 +701,10 @@ export class GDriveSyncService {
           remotePaperMetaDirById.set(pid, f);
         } else if (role === 'paper-meta') {
           remotePaperMetaById.set(pid, f);
+        } else if (role === 'paper-notes') {
+          const snapshots = remoteNotes.get(pid) ?? [];
+          snapshots.push(f);
+          remoteNotes.set(pid, snapshots);
         } else if (role === 'paper-pdf') {
           remotePaperPdfById.set(pid, f);
         }
@@ -796,7 +867,8 @@ export class GDriveSyncService {
       ]);
 
       // Track expected active count on remote for consistency reporting
-      let remoteActiveCount = 0;
+      const active = new Set<string>();
+      const failed = new Set<string>();
 
       for (const paperId of allPaperIds) {
         const localMeta = localById.get(paperId) ?? null;
@@ -824,7 +896,7 @@ export class GDriveSyncService {
                 }),
               );
               uploadedPapers += 1;
-              remoteActiveCount += 1;
+              active.add(paperId);
             } else {
               // Upload tombstone meta only
               const metaBuf = serializeCanonicalJson(localMeta);
@@ -861,7 +933,7 @@ export class GDriveSyncService {
               await downloadVerifiedPdf(remotePdfRec, paperId, remoteMeta.pdfFilename);
               await this.fsStore.writePaperMeta(remoteMeta);
               downloadedPapers += 1;
-              remoteActiveCount += 1;
+              active.add(paperId);
             } else {
               // Store tombstone locally, no PDF
               await this.fsStore.writePaperMeta(remoteMeta);
@@ -1007,9 +1079,10 @@ export class GDriveSyncService {
               throw new Error(`PDF "${winner.pdfFilename}" is missing on both local disk and Google Drive.`);
             }
 
-            remoteActiveCount += 1;
+            active.add(paperId);
           }
         } catch (err) {
+          failed.add(paperId);
           failures.push({
             scope: 'paper',
             paperId,
@@ -1019,7 +1092,38 @@ export class GDriveSyncService {
         }
       }
 
-      // Step 3: Rebuild SQLite cache and construct deterministic SyncReport
+      // Step 3: Notes have their own merge rules, independent of paper timestamps.
+      const remoteActiveCount = active.size;
+      for (const paperId of allPaperIds) {
+        if (failed.has(paperId)) continue;
+        const snapshots = remoteNotes.get(paperId) ?? [];
+        try {
+          if (!active.has(paperId)) {
+            const incoming = await this.downloadNoteSnapshots(transport, paperId, snapshots);
+            const recovered = await this.notes.reconcileDeletedPaper(paperId, incoming);
+            if (recovered.count) noteConflicts.push({ paperId, ...recovered, recovered: true });
+            for (const record of snapshots) {
+              await this.withRetry(() => transport.trashFile(record.id));
+            }
+            continue;
+          }
+          const result = await this.syncNotes(transport, paperId, snapshots, ensureRemotePaperDirs);
+          if (result.changed) syncedNotePapers++;
+          if (result.conflicts) {
+            const title = (await this.fsStore.readPaperMeta(paperId))?.title ?? paperId;
+            noteConflicts.push({ paperId, title, count: result.conflicts });
+          }
+        } catch (err) {
+          failures.push({
+            scope: 'notes',
+            paperId,
+            title: localById.get(paperId)?.title,
+            message: (err as Error).message,
+          });
+        }
+      }
+
+      // Step 4: Rebuild SQLite cache and construct deterministic SyncReport
       const rebuilt = await this.index.rebuildFromDisk(this.fsStore);
       const localActiveCount = rebuilt.papers;
       const finishedAt = new Date().toISOString();
@@ -1032,10 +1136,13 @@ export class GDriveSyncService {
         updatedMetadata,
         deletedPapers,
         taxonomyMerged,
+        syncedNotePapers,
+        noteConflicts,
         failures,
         localActiveCount,
         remoteActiveCount,
-        consistent: failures.length === 0 && localActiveCount === remoteActiveCount,
+        consistent: failures.length === 0 && localActiveCount === remoteActiveCount &&
+          !noteConflicts.some((conflict) => conflict.recovered),
       };
 
       await this.writeSyncState({

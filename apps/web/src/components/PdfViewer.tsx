@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { PdfExcerpt } from './PdfExcerpt';
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -32,6 +33,7 @@ interface SearchMatch {
 }
 
 interface PdfViewerProps {
+  onCapture: (text: string, page: number) => void;
   pdfUrl: string;
   initialPage: number;
   showOutline: boolean;
@@ -228,6 +230,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
     showOutline,
     showSearch,
     onCloseSearch,
+    onCapture,
     onDocumentLoaded,
     onPageChange,
     onScaleChange,
@@ -680,6 +683,7 @@ export const PdfViewer = forwardRef<PdfViewerHandle, PdfViewerProps>(function Pd
           </div>
         )}
 
+        <PdfExcerpt container={scrollContainerRef} onCapture={onCapture}/>
         <div ref={scrollContainerRef} className="flex-1 overflow-auto px-4 py-6">
           {loading && (
             <div className="flex h-full items-center justify-center text-sm text-zinc-500">

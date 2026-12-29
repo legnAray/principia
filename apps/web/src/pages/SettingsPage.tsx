@@ -339,7 +339,11 @@ export function SettingsPage() {
       setSyncMsg({
         text: report.consistent
           ? `Sync complete — ${report.localActiveCount} papers consistent.`
-          : `Sync completed with ${report.failures.length} failure(s).`,
+          : report.failures.length
+            ? `Sync completed with ${report.failures.length} failure(s).`
+            : report.noteConflicts.some((item) => item.recovered)
+              ? 'Sync finished. Review the recovered notes below.'
+              : 'Local and cloud paper counts differ. Sync again.',
         isError: !report.consistent,
       });
       await loadAll();
@@ -648,7 +652,7 @@ export function SettingsPage() {
                   Google Drive Manual Sync (<code className="font-mono text-xs">drive.file</code>)
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  Manual-trigger sync with MD5 verification. Strictly syncs only PDFs, paper metadata, and folders—never chat logs or agent scratch files.
+                  Manual sync with MD5 verification includes PDFs, paper metadata, saved notes and folders. Chat logs and agent scratch files stay local.
                 </p>
               </div>
             </div>
@@ -791,10 +795,19 @@ export function SettingsPage() {
                   <div className="mt-1.5 font-mono text-[11px]">
                     Uploaded: {latestReport.uploadedPapers} · Downloaded:{' '}
                     {latestReport.downloadedPapers} · Updated: {latestReport.updatedMetadata} ·
-                    Deleted: {latestReport.deletedPapers} · Local/Cloud:{' '}
+                    Deleted: {latestReport.deletedPapers} · Papers with note updates:{' '}
+                    {latestReport.syncedNotePapers} · Papers with conflicting notes:{' '}
+                    {latestReport.noteConflicts.length} · Local/Cloud:{' '}
                     {latestReport.localActiveCount}/{latestReport.remoteActiveCount} · Consistent:{' '}
                     {latestReport.consistent ? 'YES' : 'NO'}
                   </div>
+                  {latestReport.noteConflicts.filter((item) => item.recovered).map(({ paperId, title }) => (
+                    <a key={paperId} download
+                      href={`/api/papers/${encodeURIComponent(paperId)}/notes/recovery`}
+                      className="mt-2 block truncate text-amber-900 underline">
+                      Download recovered notes · {title}
+                    </a>
+                  ))}
                 </div>
               )}
             </div>
