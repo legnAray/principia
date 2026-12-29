@@ -1,19 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isValid, ulid } from 'ulid';
 import {
   decodeNote,
   MAX_NOTE_LENGTH,
   type NoteInput,
+  type NoteProposal,
   type PaperNote,
 } from '@principia/shared';
 import { api, ApiError, type NoteSnapshot } from '../api/client';
 
 export type Draft = NoteInput & { revision: string | null; createId?: string };
-type NoteChange =
-  | { action: 'delete'; revision: string }
-  | ({ action: 'replace'; revision: string } & NoteInput)
-  | ({ action: 'create'; revision?: never } & NoteInput);
-
 export type Review = {
   before: Draft | null;
   after: NoteInput | null;
@@ -51,6 +47,11 @@ export function usePaperNotes(
   const storageKey = 'principia:note-draft:' + paperId;
   const [snapshot, setSnapshot] = useState<NoteSnapshot | null>(null);
   const notes = snapshot?.notes ?? null;
+  const applied = useMemo(
+    () =>
+      new Set([...(snapshot?.retired ?? []), ...(snapshot?.notes.map((n) => n.revision) ?? [])]),
+    [snapshot],
+  );
   const [draft, setDraft] = useState<Draft | null>(() => readDraft(storageKey));
   const current = useRef(draft);
   const [editorKey, setEditorKey] = useState(0);
@@ -58,6 +59,7 @@ export function usePaperNotes(
   const [blocked, setBlocked] = useState(false);
   const [error, setError] = useState('');
   const [review, setReview] = useState<Review | null>(null);
+  const [selection, setSelection] = useState('');
   const [edited, setEdited] = useState(false);
   const pending = useRef<Promise<boolean> | null>(null);
   const version = useRef(0);
@@ -76,6 +78,7 @@ export function usePaperNotes(
 
   function open(next: Draft | null) {
     setEditorKey((k) => k + 1);
+    setSelection('');
     setEdited(false);
     setError('');
     remember(next, false);
@@ -224,8 +227,9 @@ export function usePaperNotes(
     open(null);
   }
 
-  // A delete or restore must still target the revision shown in the review.
-  async function propose(change: NoteChange, label: string) {
+  // Build the diff from the exact revision seen by the agent. An outdated edit
+  // must not be applied to a newer note, even if the note key is unchanged.
+  async function propose(change: NoteProposal, label: string) {
     if (blocked || review) return;
     setBlocked(true);
     setError('');
@@ -238,19 +242,38 @@ export function usePaperNotes(
       const fresh = state.notes;
       version.current++;
       setSnapshot(state);
-      const target = fresh.find((n) => n.revision === change.revision);
+      if (
+        change.id &&
+        (state.retired?.includes(change.id) || fresh.some((n) => n.revision === change.id))
+      ) {
+        setError('This suggestion has already been applied.');
+        return;
+      }
+      // Only the user's Add to Notes command targets the live editor. Tool calls
+      // always supply the original revision and can never silently rebase.
+      const revision =
+        change.revision ?? (change.action === 'append' ? current.current?.revision : null);
+      const target = fresh.find((n) => n.revision === revision);
       if (change.action !== 'create' && !target) {
-        setError('This version has changed. Open the latest note and try again.');
+        setError('This version has changed. Reopen the latest note and request an updated edit.');
         return;
       }
       const before = target ? asDraft(target) : null;
       const after =
-        change.action === 'delete' ? null : { text: change.text, page: change.page };
+        change.action === 'delete'
+          ? null
+          : {
+              text:
+                change.action === 'append'
+                  ? before!.text.trimEnd() + '\n\n' + change.text
+                  : change.text!,
+              page: change.page === undefined ? (before?.page ?? null) : change.page,
+            };
       if (after && (!after.text.trim() || after.text.length > MAX_NOTE_LENGTH)) {
         setError('The proposed note is empty or too long. Nothing was changed.');
         return;
       }
-      setReview({ before, after, label, operationId: ulid() });
+      setReview({ before, after, label, operationId: change.id ?? ulid() });
     } catch (err) {
       report(err);
     } finally {
@@ -283,7 +306,9 @@ export function usePaperNotes(
     }
   }
 
-  function capture(text: string, page: number, hasTarget: boolean) {
+  // An explicit capture can create a new note immediately. Appending an answer
+  // to an existing draft always goes through the same review as an agent edit.
+  async function capture(text: string, page: number, source: 'Chat' | 'PDF', hasTarget: boolean) {
     if (blocked || review || !text.trim()) return;
     if (text.length > MAX_NOTE_LENGTH) {
       setError('The selection is too long. Please select a shorter passage.');
@@ -295,6 +320,10 @@ export function usePaperNotes(
       return;
     }
     const active = hasTarget ? current.current : null;
+    if (active?.text.trim() && source === 'Chat') {
+      await propose({ action: 'append', text }, 'Add answer to note');
+      return;
+    }
     if (stale || (active?.revision && !active.text.trim())) {
       setError('Resolve the current draft before adding material.');
       return;
@@ -307,11 +336,13 @@ export function usePaperNotes(
       return;
     }
     setEditorKey((k) => k + 1);
+    setSelection('');
     edit(next);
   }
 
   return {
     notes,
+    applied,
     draft,
     open,
     edit,
@@ -332,5 +363,7 @@ export function usePaperNotes(
     cancelReview: () => setReview(null),
     capture,
     editorKey,
+    selection,
+    setSelection,
   };
 }

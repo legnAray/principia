@@ -21,6 +21,8 @@ const WsClientEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('prompt'),
     text: z.string(),
+    noteRevision: z.string().ulid().optional(),
+    page: z.number().int().positive().optional(),
     attachmentIds: z.array(z.string().min(1)).max(MAX_CHAT_ATTACHMENTS_PER_MESSAGE).optional(),
   }),
   z.object({ type: z.literal('cancel') }),

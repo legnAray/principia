@@ -21,6 +21,7 @@ import { SqliteIndex } from './store/sqlite-index.js';
 import { HttpError, LibraryService } from './services/library-service.js';
 import { ArxivService } from './services/arxiv.js';
 import { ChatStore } from './services/chat-store.js';
+import { ChatNoteTools } from './services/chat-note-tools.js';
 import { AcpManager } from './services/acp-manager.js';
 import { GDriveSyncService, type DriveTransport } from './services/gdrive-sync.js';
 import { registerPaperRoutes } from './routes/papers.js';
@@ -89,7 +90,8 @@ export async function createPrincipiaApp(options?: {
   const library = new LibraryService(fsStore, index, notes);
   const arxivService = new ArxivService(fsStore, index, options?.arxivFetch ?? fetch);
   const chatStore = new ChatStore(config);
-  const acpManager = new AcpManager(fsStore, chatStore);
+  const noteTools = new ChatNoteTools(notes);
+  const acpManager = new AcpManager(fsStore, chatStore, noteTools);
   const syncService = new GDriveSyncService(fsStore, index, notes, {
     transportFactory: options?.driveTransportFactory,
     retryBaseDelayMs: options?.syncRetryBaseDelayMs,
@@ -205,6 +207,7 @@ export async function createPrincipiaApp(options?: {
 
   registerPaperRoutes(app, library, arxivService);
   registerNoteRoutes(app, notes);
+  noteTools.register(app);
   registerTaxonomyRoutes(app, library);
   registerAgentRoutes(app, fsStore, acpManager);
   registerChatRoutes(app, fsStore, library, chatStore, acpManager);
