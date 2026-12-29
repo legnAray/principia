@@ -241,7 +241,7 @@ export const ChatSummarySchema = ChatRecordSchema.omit({
 export type ChatSummary = z.infer<typeof ChatSummarySchema>;
 
 export const SyncFailureSchema = z.object({
-  scope: z.enum(['taxonomy', 'paper', 'manifest']),
+  scope: z.enum(['taxonomy', 'paper', 'notes', 'manifest']),
   paperId: z.string().optional(),
   title: z.string().optional(),
   message: z.string(),
@@ -256,6 +256,12 @@ export const SyncReportSchema = z.object({
   updatedMetadata: z.number().int().nonnegative(),
   deletedPapers: z.number().int().nonnegative(),
   taxonomyMerged: z.boolean(),
+  syncedNotePapers: z.number().int().nonnegative().default(0),
+  noteConflicts: z.array(z.object({
+    paperId: z.string(),
+    title: z.string(),
+    count: z.number().int().positive(),
+  })).default([]),
   failures: z.array(SyncFailureSchema),
   localActiveCount: z.number().int().nonnegative(),
   remoteActiveCount: z.number().int().nonnegative(),

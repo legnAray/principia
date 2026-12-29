@@ -15,10 +15,11 @@
   - Instant full-text search via a rebuildable local SQLite FTS5 cache.
 - **Pure PDF Reader + Native ACP Chat**:
   - Distraction-free PDF.js reader with locally bundled WASM / CMap / ICC / standard font assets (offline JPEG 2000 & scanned PDF decoding), zoom, fit-width, outline/TOC, in-PDF search (`Ctrl+F`), and automatic reading-page persistence.
+  - Choose **Notes → New note** to write a note alongside the PDF. Use the first line as its title, preview Markdown and math, and click the linked page to return to the passage.
   - Click **Chat** to open a resizable side drawer showing previous conversations (idle until you click **New Chat** or resume one). Each session runs your unmodified local ACP agent (`codex`, `agy`, or any custom ACP runtime) directly inside that paper's directory (`cwd`), preserving native harness controls (model, reasoning effort, fast mode, approval mode), screenshot/image paste (`Ctrl+V`, drag-and-drop, or picker), and collapsible tool-call timelines.
 - **Compliant Manual Google Drive Sync (`drive.file`)**:
   - Explicit **Sync** button backed by Google Drive API with least-privilege `drive.file` scope (OAuth 2.0 + PKCE, self-hosted credentials, zero relay servers).
-  - Strictly syncs only `<Title>.pdf`, paper metadata (folders, tags, read status), and folder taxonomy with MD5 checksum verification—local chat logs, pasted chat images, tokens, and agent scratch files are never uploaded.
+  - Syncs PDFs, paper metadata, saved notes and the folder tree with MD5 verification. Chats, pasted chat images, tokens and agent scratch files stay local.
 
 ---
 
@@ -114,12 +115,20 @@ Sync is completely optional—Principia works 100% locally without it.
 ### Second Computer (Restore / Multi-Machine Sync)
 1. Install and start Principia on the second machine.
 2. Paste the **same OAuth Client ID and Client Secret** into **Settings → Google Drive Manual Sync** and sign in with the **same Google account**.
-3. Click **Sync**—Principia downloads all PDFs, metadata, folders, tags, and read statuses with MD5 verification.
+3. Click **Sync** to download PDFs, metadata, folders, tags, reading statuses and saved notes.
 
 > **7-day `invalid_grant` expiry in Testing mode**:
 > While your Google Cloud OAuth app is in **Testing** status, Google expires refresh tokens after **7 days**, causing `Sync` to report `invalid_grant`.
 > - **Quick recovery**: click **Disconnect** (your saved Client ID & Secret are kept) → **Connect Google Drive** to re-authorize.
 > - **Permanent fix**: fill in the required Branding fields (homepage & privacy policy URLs) in Google Auth Platform, click **Publish App** to switch to **In Production** (personal use with non-sensitive `drive.file` does not require verification/CASA), then **Disconnect → Connect** once in Principia to obtain a long-lived refresh token.
+
+### Working with paper notes
+
+Each paper can have multiple child notes. Choose **Save note** or press **Ctrl/Cmd+S** in the editor to save locally. Drafts stay in the current browser tab until saved or discarded. You can unlink the page or link a different page without changing your reading progress.
+
+Run **Sync** on the first computer, then on the second. The sync report links to papers with conflicting edits. If both devices edited the same note offline, compare the marked versions and delete the one you no longer need. Deleting a note removes the version you saw. A concurrent edit on another device survives. If both devices sync at the same time, sync again to pick up the other device’s changes.
+
+The file format follows Zotero’s child-note model (`itemType`, `parentItem`, escaped HTML paragraphs in `note`). Principia uses its own IDs and never accesses a Zotero library. Use a version with Notes on each device. Older versions ignore the separate notes file.
 
 ---
 
@@ -133,6 +142,7 @@ All user data lives in `~/PrincipiaLibrary` (never inside the source repository)
 │   └── <paperId>/
 │       ├── <Paper Title>.pdf       # Synced to Google Drive (MD5 verified)
 │       ├── .meta/meta.json         # Synced (title, authors, folders, tags, readStatus)
+│       ├── .meta/notes.json        # Synced child notes, page links and retired revision IDs
 │       └── ...                     # Any agent scratch files stay local only
 ├── .meta/
 │   └── taxonomy.json               # Synced (nested folder tree)

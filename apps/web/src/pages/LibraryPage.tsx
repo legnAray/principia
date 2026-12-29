@@ -123,7 +123,7 @@ export function LibraryPage() {
   };
 
   const handleDeletePaper = async (paper: PaperMeta) => {
-    const ok = window.confirm(`Delete "${paper.title}" from your library?`);
+    const ok = window.confirm(`Delete "${paper.title}" and its saved notes from your library?`);
     if (!ok) return;
     await api.deletePaper(paper.id);
     await loadLibrary();
@@ -251,6 +251,8 @@ export function LibraryPage() {
                 {syncNotice.report.downloadedPapers} · Updated {syncNotice.report.updatedMetadata}{' '}
                 · Deleted {syncNotice.report.deletedPapers} · Local/Cloud:{' '}
                 {syncNotice.report.localActiveCount}/{syncNotice.report.remoteActiveCount}
+                {syncNotice.report.syncedNotePapers > 0 &&
+                  ` · Papers with note updates: ${syncNotice.report.syncedNotePapers}`}
                 {syncNotice.report.failures.length > 0 &&
                   ` · Failures: ${syncNotice.report.failures.length}`}
               </span>

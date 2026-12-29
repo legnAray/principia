@@ -7,6 +7,8 @@ import type {
   Folder,
   ImportArxivRequest,
   ImportLocalJsonRequest,
+  NoteInput,
+  PaperNote,
   PaperDetail,
   PaperMeta,
   ReadStatus,
@@ -157,6 +159,24 @@ export const api = {
     return requestJson<{ page: number }>(`/api/papers/${encodeURIComponent(id)}/progress`, {
       method: 'PUT',
       body: JSON.stringify({ page }),
+    });
+  },
+
+  listNotes(id: string): Promise<{ notes: PaperNote[] }> {
+    return requestJson(`/api/papers/${encodeURIComponent(id)}/notes`);
+  },
+
+  saveNote(id: string, revision: string | null, input: NoteInput): Promise<{ notes: PaperNote[] }> {
+    const url = `/api/papers/${encodeURIComponent(id)}/notes`;
+    return requestJson(revision ? `${url}/${encodeURIComponent(revision)}` : url, {
+      method: revision ? 'PUT' : 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteNote(id: string, revision: string): Promise<{ notes: PaperNote[] }> {
+    return requestJson(`/api/papers/${encodeURIComponent(id)}/notes/${encodeURIComponent(revision)}`, {
+      method: 'DELETE',
     });
   },
 

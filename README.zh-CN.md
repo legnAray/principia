@@ -14,11 +14,12 @@
   - 支持多级**文件夹**、点击已有**标签**快速复用、**阅读状态**管理（Not Reading / To Read / In Progress / Read），以及基于本地 SQLite FTS5 的即时全文搜索。
 - **纯净 PDF 阅读器 + 原生本地 AI 陪读**：
   - 无干扰 PDF.js 阅读器，内置本地离线 WASM / CMap / ICC / 标准字体资源（完整支持 JPEG 2000 论文插图、扫描件与中日韩字体），支持缩放、适宽、目录大纲、页内搜索（`Ctrl+F`）和自动记忆阅读页码。
+  - 点击 **Notes → New note** 在 PDF 旁写笔记。首行作为标题，支持 Markdown 和数学公式预览，点击关联页码可跳回原文。
   - 点击 **Chat** 打开可拖拽调整宽度的侧边对话栏：默认停留在历史对话列表（不自动启动进程），点击 **New Chat** 或打开历史对话按需启动。
   - 直接在当前论文目录内调用本机已登录的 ACP Agent（**Codex**、**Antigravity** 或任意自定义 ACP 运行时），无需手动上传 PDF，完整保留原生模型切换、思考强度、快速模式、权限审批等设置，并支持 **`Ctrl+V` 直接粘贴截图**、拖拽传图和点击大图预览。
 - **可控的手动 Google Drive 同步（`drive.file`）**：
   - 仅使用最小权限的 `drive.file` scope（OAuth 2.0 + PKCE，自建个人凭据，不经过任何第三方中转服务器）。
-  - 严格只同步 `<论文标题>.pdf`、论文元数据（文件夹、标签、阅读状态）及文件夹结构，带 MD5 校验；聊天记录、粘贴的图片、本地 token 和 AI 临时文件绝不上传。
+  - 同步论文 PDF、元数据、已保存的笔记和文件夹结构，并进行 MD5 校验。聊天记录、聊天图片、本地 token 和 AI 临时文件仅保留在本机。
 
 ---
 
@@ -114,12 +115,20 @@ Principia 在 **Settings → Local ACP Agents** 中默认预置了 **Codex** 和
 ### 第二台电脑恢复与多机同步
 1. 在新电脑上安装并启动 Principia。
 2. 在 **Settings → Google Drive Manual Sync** 填入**同一套 Client ID 和 Client Secret**，并登录**同一个 Google 账号**。
-3. 点击 **Sync**，即可自动拉取全部论文 PDF、文件夹、标签和阅读状态（带 MD5 校验）。
+3. 点击 **Sync**，即可拉取论文 PDF、元数据、文件夹、标签、阅读状态和已保存的笔记。
 
 > **关于测试模式 7 天过期（`invalid_grant`）**：
 > 当 Google Cloud OAuth 应用处于**测试（Testing）**状态时，Google 会让 `refresh_token` 在 **7 天后失效**，届时点击同步会报错 `invalid_grant`。
 > - **快速恢复**：在 Settings 里直接点 **`Disconnect`**（不会清掉已保存的 Client ID 和 Secret），再点 **`Connect Google Drive`** 重新登录一次即可。
 > - **彻底避免过期**：在 Google Auth Platform 的**品牌（Branding）**页补全应用首页和隐私政策网址后，在**受众群体**里将状态**发布应用**切换为正式版（`drive.file` 属于非敏感权限，个人自用无需过安全审计），随后回到 Principia 点一次 `Disconnect` 再重新连接即可获得长期有效的 token。
+
+### 论文笔记与多设备同步
+
+每篇论文可以添加多条子笔记。在编辑器中点击 **Save note** 或按 **Ctrl/Cmd+S** 保存到本机。未保存的草稿仅暂存在当前浏览器标签页。可以解除或更换笔记关联的页码，阅读进度仍由本机单独记录。
+
+在第一台电脑上点击 **Sync**，再到第二台电脑上点击 **Sync**。如果两台设备离线编辑了同一条笔记，同步报告会列出相关论文。点击论文可查看两个版本，核对后删除不需要的版本。删除只针对当前看到的版本，另一台设备同时做出的新修改会保留。如果两台设备同时发起同步，再同步一次即可获取对方的更新。
+
+笔记格式参考 Zotero 子笔记模型，使用 `itemType`、`parentItem` 和以转义 HTML 段落保存的 `note` 字段。笔记使用 Principia 自己的标识符，不访问 Zotero 文献库。请在各设备使用支持 Notes 的版本，旧版会忽略单独的笔记文件。
 
 ---
 
@@ -133,6 +142,7 @@ Principia 在 **Settings → Local ACP Agents** 中默认预置了 **Codex** 和
 │   └── <paperId>/
 │       ├── <论文标题>.pdf          # 会同步到 Google Drive（MD5 校验）
 │       ├── .meta/meta.json         # 会同步（标题、作者、文件夹、标签、阅读状态）
+│       ├── .meta/notes.json        # 会同步（子笔记、关联页码和已移除版本的编号）
 │       └── ...                     # AI 在该目录生成的草稿/脚本仅保留在本地
 ├── .meta/
 │   └── taxonomy.json               # 会同步（多级文件夹结构）

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ListTree,
   Maximize2,
   MessageSquare,
+  NotebookPen,
   Pencil,
   Search,
   ZoomIn,
@@ -14,6 +15,7 @@ import type { PaperDetail, ReadStatus, TagCount } from '@principia/shared';
 import { api, type FolderWithCount } from '../api/client';
 import { PdfViewer, type PdfViewerHandle } from '../components/PdfViewer';
 import { EditPaperModal } from '../components/EditPaperModal';
+import { NotesDrawer } from '../components/NotesDrawer';
 import { AcpChatDrawer } from '../components/AcpChatDrawer';
 import { ReadStatusSelect } from '../components/ReadStatusSelect';
 
@@ -41,7 +43,9 @@ export function ReaderPage() {
   // Modals & Chat Split Pane
   const [editOpen, setEditOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
-  const [chatWidthPct, setChatWidthPct] = useState(40);
+  const [searchParams] = useSearchParams();
+  const [notesOpen, setNotesOpen] = useState(() => searchParams.has('notes'));
+  const [drawerWidthPct, setDrawerWidthPct] = useState(40);
   const draggingRef = useRef(false);
 
   const loadPaper = useCallback(async () => {
@@ -117,7 +121,7 @@ export function ReaderPage() {
       const rect = splitRef.current.getBoundingClientRect();
       const rightWidth = rect.right - e.clientX;
       const pct = Math.max(25, Math.min(65, (rightWidth / rect.width) * 100));
-      setChatWidthPct(pct);
+      setDrawerWidthPct(pct);
     };
     const onMouseUp = () => {
       draggingRef.current = false;
@@ -264,7 +268,7 @@ export function ReaderPage() {
           </button>
         </div>
 
-        {/* Right: Read Status + Edit Info + Chat toggle */}
+        {/* Right: Read Status + Edit Info + Notes and Chat */}
         <div className="flex shrink-0 items-center gap-2">
           <ReadStatusSelect
             value={paper.readStatus ?? 'not_reading'}
@@ -290,9 +294,27 @@ export function ReaderPage() {
 
           <button
             type="button"
-            onClick={() => setChatOpen((v) => !v)}
+            aria-label="Notes"
+            aria-pressed={notesOpen}
+            onClick={() => setNotesOpen((open) => !open)}
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium ${
+              notesOpen
+                ? 'border-blue-200 bg-blue-50 text-blue-700'
+                : 'border-stone-200 text-zinc-700 hover:bg-stone-50'
+            }`}
+          >
+            <NotebookPen className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Notes</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setChatOpen(notesOpen || !chatOpen);
+              setNotesOpen(false);
+            }}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-              chatOpen
+              chatOpen && !notesOpen
                 ? 'bg-blue-600 text-white hover:bg-blue-700'
                 : 'bg-zinc-900 text-white hover:bg-zinc-800'
             }`}
@@ -307,7 +329,7 @@ export function ReaderPage() {
       <div ref={splitRef} className="flex flex-1 overflow-hidden">
         <div
           className="h-full overflow-hidden"
-          style={{ width: chatOpen ? `${100 - chatWidthPct}%` : '100%' }}
+          style={{ width: chatOpen || notesOpen ? `${100 - drawerWidthPct}%` : '100%' }}
         >
           <PdfViewer
             ref={viewerRef}
@@ -322,7 +344,7 @@ export function ReaderPage() {
           />
         </div>
 
-        {chatOpen && (
+        {(chatOpen || notesOpen) && (
           <>
             <div
               onMouseDown={() => {
@@ -335,9 +357,22 @@ export function ReaderPage() {
             />
             <div
               className="h-full shrink-0 overflow-hidden border-l border-stone-200 bg-white"
-              style={{ width: `${chatWidthPct}%` }}
+              style={{ width: `${drawerWidthPct}%` }}
             >
-              <AcpChatDrawer paper={paper} />
+              {chatOpen && (
+                <div className={notesOpen ? 'hidden' : 'h-full'}>
+                  <AcpChatDrawer paper={paper} />
+                </div>
+              )}
+              {notesOpen && (
+                <NotesDrawer
+                  key={paper.id}
+                  paperId={paper.id}
+                  currentPage={currentPage}
+                  onJump={(page) => viewerRef.current?.scrollToPage(page)}
+                  onClose={() => setNotesOpen(false)}
+                />
+              )}
             </div>
           </>
         )}

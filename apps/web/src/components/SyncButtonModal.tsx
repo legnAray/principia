@@ -71,7 +71,7 @@ export function SyncButtonModal({
                 )}
                 <span className="font-medium">
                   {report.consistent
-                    ? `Local and Google Drive are 100% consistent (${report.localActiveCount} papers).`
+                    ? `Sync complete (${report.localActiveCount} papers).`
                     : `Sync finished with ${report.failures.length} failure(s) — local/cloud may not match.`}
                 </span>
               </div>
@@ -109,6 +109,23 @@ export function SyncButtonModal({
                   {report.localActiveCount} / {report.remoteActiveCount}
                 </span>
               </div>
+
+              {report.syncedNotePapers > 0 && (
+                <p className="text-zinc-600">Notes updated for {report.syncedNotePapers} paper(s).</p>
+              )}
+              {report.noteConflicts.length > 0 && (
+                <div className="rounded-lg bg-amber-50 p-3 text-amber-900">
+                  <p className="font-medium">Concurrent note edits kept for review</p>
+                  <div className="mt-1 max-h-24 overflow-y-auto">
+                    {report.noteConflicts.map(({ paperId, title, count }) => (
+                      <Link key={paperId} to={`/papers/${encodeURIComponent(paperId)}?notes`}
+                        className="block truncate py-1 underline">
+                        {title} ({count})
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {report.failures.length > 0 && (
                 <div className="space-y-1.5">
