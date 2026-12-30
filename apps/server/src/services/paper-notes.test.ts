@@ -1,12 +1,13 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ulid } from 'ulid';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { decodeNote } from '@principia/shared';
+import { decodeNote, type WsServerEvent } from '@principia/shared';
 import { createPrincipiaApp, type PrincipiaAppContext } from '../app.js';
 
-describe('Paper notes and local recovery', () => {
+describe('Note tools and local recovery', () => {
   let dir: string;
   let ctx: PrincipiaAppContext;
   let id: string;
@@ -60,6 +61,84 @@ describe('Paper notes and local recovery', () => {
     expect(state.notes).toHaveLength(1);
     expect(state.retired).toContain(key);
   });
+
+  it('scopes agent reads to the current paper and saves pending changes to chat only', async () => {
+    await ctx.app.listen({ port: 0, host: '127.0.0.1' });
+    const mock = fileURLToPath(new URL('./fixtures/notes-agent.mjs', import.meta.url));
+    await ctx.fsStore.writeAgentsConfig({
+      defaultAgentId: 'test',
+      agents: [
+        {
+          id: 'test',
+          name: 'Test',
+          command: process.execPath,
+          args: [mock],
+          env: {},
+        },
+      ],
+    });
+    const saved = (
+      await ctx.app.inject({ method: 'POST', url, payload: { text: '# My methods', page: 1 } })
+    ).json();
+    const chat = await ctx.chatStore.createChat(id, 'test');
+    const events: WsServerEvent[] = [];
+    const unsubscribe = await ctx.acpManager.subscribe(chat.id, (e) => events.push(e), {
+      autoConnect: false,
+    });
+    await ctx.acpManager.handleClientEvent(chat.id, {
+      type: 'prompt',
+      text: 'propose an edit',
+      noteRevision: saved.savedRevision,
+      page: 5,
+    });
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
+    expect(events.find((e) => e.type === 'session_config')).toMatchObject({
+      supportsNoteTools: true,
+    });
+    expect(events.find((e) => e.type === 'note_proposal')).toMatchObject({
+      proposal: { action: 'append', revision: saved.savedRevision },
+    });
+    const transcript = await ctx.chatStore.getChat(id, chat.id);
+    expect(transcript?.messages.at(-1)?.noteProposals).toHaveLength(1);
+    const proposalId = transcript?.messages.at(-1)?.noteProposals?.[0].id;
+    expect(proposalId).toMatch(/^[0-9A-Z]{26}$/);
+    expect(events.find((e) => e.type === 'note_proposal')).toMatchObject({
+      proposal: { id: proposalId },
+    });
+    expect(transcript?.messages.at(-1)?.content).toContain('# My methods on page 5');
+    expect((await ctx.app.inject({ url })).json().notes).toEqual(saved.notes);
+    expect(
+      (await ctx.app.inject({ method: 'POST', url: '/api/chat-tools/notes', payload: {} }))
+        .statusCode,
+    ).toBe(403);
+    const sourcePath = path.join(dir, 'other.pdf');
+    await fs.writeFile(sourcePath, '%PDF-1.4\n' + 'x'.repeat(601) + '\n%%EOF');
+    const otherPaper = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/papers/import-local',
+      payload: { sourcePath, title: 'Other paper', authors: [], publishedDate: '2025-01-02' },
+    });
+    expect(otherPaper.statusCode).toBe(201);
+    const otherUrl = '/api/papers/' + otherPaper.json().id + '/notes';
+    const other = (
+      await ctx.app.inject({
+        method: 'POST',
+        url: otherUrl,
+        payload: { text: 'Private to other paper', page: null },
+      })
+    ).json();
+    await ctx.acpManager.handleClientEvent(chat.id, {
+      type: 'prompt',
+      text: 'check scope ' + other.savedRevision,
+    });
+    expect(events.filter((e) => e.type === 'error')).toEqual([]);
+    expect(events.filter((e) => e.type === 'note_proposal')).toHaveLength(1);
+    expect((await ctx.chatStore.getChat(id, chat.id))?.messages.at(-1)?.content).toBe(
+      'Foreign note blocked',
+    );
+    expect((await ctx.app.inject({ url: otherUrl })).json().notes).toEqual(other.notes);
+    unsubscribe();
+  }, 15000);
 
   it('searches only live revisions, restores deleted text as a copy and keeps history off Drive', async () => {
     const text = '# 模型结构\n\n唯一检索词';

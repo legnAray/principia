@@ -62,6 +62,7 @@ export function NotesDrawer({ paperId, model, currentPage, onJump }: NotesDrawer
     persist,
     edit,
     open,
+    setSelection,
   } = model;
   const [sourceMode, setSourceMode] = useState(false);
   const [history, setHistory] = useState<NoteHistoryEntry[] | null>(null);
@@ -134,7 +135,10 @@ export function NotesDrawer({ paperId, model, currentPage, onJump }: NotesDrawer
           <>
             <button
               className={icon + ' inline-flex items-center gap-1'}
-              onClick={() => setSourceMode(!sourceMode)}
+              onClick={() => {
+                setSelection('');
+                setSourceMode(!sourceMode);
+              }}
               disabled={blocked}
             >
               {sourceMode ? <NotebookPen size={15} /> : <CodeXml size={15} />}
@@ -287,6 +291,10 @@ export function NotesDrawer({ paperId, model, currentPage, onJump }: NotesDrawer
               value={draft.text}
               disabled={blocked}
               onChange={(e) => edit({ ...draft, text: e.target.value })}
+              onSelect={(e) => {
+                const el = e.currentTarget;
+                setSelection(el.value.slice(el.selectionStart, el.selectionEnd));
+              }}
             />
           ) : (
             <Suspense fallback={<p className="flex-1 p-4 text-zinc-500">Loading editor…</p>}>
@@ -296,6 +304,7 @@ export function NotesDrawer({ paperId, model, currentPage, onJump }: NotesDrawer
                 disabled={blocked}
                 onChange={(text) => edit({ ...draft, text })}
                 onJump={onJump}
+                onSelection={setSelection}
               />
             </Suspense>
           )}
@@ -356,7 +365,7 @@ export function NotesDrawer({ paperId, model, currentPage, onJump }: NotesDrawer
                 <div className="mx-auto max-w-xs px-6 py-16 text-center leading-5 text-zinc-500">
                   <NotebookPen className="mx-auto mb-3 h-7 w-7 text-stone-400" />
                   <p className="mb-1 text-sm font-medium text-zinc-800">No notes for this paper</p>
-                  Write a note or select text in the PDF to add an excerpt.
+                  Write a note, select text in the PDF, or add an answer from Chat.
                 </div>
               )}
               {[...notes]

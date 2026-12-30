@@ -16,6 +16,7 @@ import {
   type WsClientEvent,
   type WsServerEvent,
 } from '@principia/shared';
+import type { ChatNoteTools, NoteTurn } from './chat-note-tools.js';
 import type { FsStore } from '../store/fs-store.js';
 import { MAX_CHAT_ATTACHMENTS_PER_MESSAGE, type ChatStore } from './chat-store.js';
 
@@ -55,6 +56,8 @@ interface ActiveChatRuntime {
   replaying: boolean;
   turnInProgress: boolean;
   activeAssistantMsg: ChatMessage | null;
+  noteTurn?: NoteTurn;
+  noteTools?: ReturnType<ChatNoteTools['bind']>;
   pendingPermissions: Map<string, PendingPermission>;
   subscribers: Set<EventSink>;
   stderrTail: string[];
@@ -198,6 +201,7 @@ export class AcpManager {
   constructor(
     private readonly fsStore: FsStore,
     private readonly chatStore: ChatStore,
+    private readonly noteTools: ChatNoteTools,
   ) {
     this.reaperTimer = setInterval(() => {
       void this.reapIdleRuntimes();
@@ -236,6 +240,7 @@ export class AcpManager {
     if (!rt) return;
     this.runtimes.delete(chatId);
     rt.disposed = true;
+    rt.noteTools?.revoke();
 
     for (const pending of rt.pendingPermissions.values()) {
       pending.resolve({ outcome: { outcome: 'cancelled' } });
@@ -263,6 +268,7 @@ export class AcpManager {
   private broadcastSessionConfig(rt: ActiveChatRuntime): void {
     this.broadcast(rt, {
       type: 'session_config',
+      supportsNoteTools: Boolean(rt.noteTools),
       configOptions: rt.configOptions,
       modes: rt.modes,
       ...(rt.supportsImages !== null ? { supportsImages: rt.supportsImages } : {}),
@@ -304,6 +310,7 @@ export class AcpManager {
     if (rt.configOptions.length > 0 || rt.modes || rt.supportsImages !== null) {
       sink({
         type: 'session_config',
+        supportsNoteTools: Boolean(rt.noteTools),
         configOptions: rt.configOptions,
         modes: rt.modes,
         ...(rt.supportsImages !== null ? { supportsImages: rt.supportsImages } : {}),
@@ -386,7 +393,7 @@ export class AcpManager {
         });
         return;
       }
-      await this.runPromptTurn(rt, text, attachmentIds);
+      await this.runPromptTurn(rt, text, attachmentIds, event.noteRevision, event.page);
     }
   }
 
@@ -471,6 +478,8 @@ export class AcpManager {
         if (rt.disposed) return;
         const wasConnected = Boolean(rt.conn);
         rt.conn = null;
+        rt.noteTools?.revoke();
+        rt.noteTools = undefined;
         rt.proc = null;
         if (wasConnected) {
           this.setState(
@@ -518,6 +527,11 @@ export class AcpManager {
         });
         rt.supportsImages = Boolean(initRes.agentCapabilities?.promptCapabilities?.image);
 
+        rt.noteTools?.revoke();
+        rt.noteTools = initRes.agentCapabilities?.mcpCapabilities?.http
+          ? this.noteTools.bind(rt.paperId, () => rt.noteTurn)
+          : undefined;
+        const mcpServers: acp.McpServer[] = rt.noteTools ? [rt.noteTools.server] : [];
         const chat = await this.chatStore.getChat(rt.paperId, rt.chatId);
         const savedSessionId = chat?.acpSessionId ?? null;
         let activeSessionId: string | null = null;
@@ -534,7 +548,7 @@ export class AcpManager {
               const loadRes = await conn.agent.request(acp.methods.agent.session.load, {
                 sessionId: savedSessionId,
                 cwd: rt.paperDir,
-                mcpServers: [],
+                mcpServers,
               });
               activeSessionId = savedSessionId;
               resumedExisting = true;
@@ -557,7 +571,7 @@ export class AcpManager {
               const resumeRes = await conn.agent.request(acp.methods.agent.session.resume, {
                 sessionId: savedSessionId,
                 cwd: rt.paperDir,
-                mcpServers: [],
+                mcpServers,
               });
               activeSessionId = savedSessionId;
               resumedExisting = true;
@@ -580,7 +594,7 @@ export class AcpManager {
         if (!activeSessionId) {
           const newRes = await conn.agent.request(acp.methods.agent.session.new, {
             cwd: rt.paperDir,
-            mcpServers: [],
+            mcpServers,
           });
           activeSessionId = newRes.sessionId;
           rt.configOptions = normalizeConfigOptions(newRes.configOptions);
@@ -662,6 +676,8 @@ export class AcpManager {
         }
         await terminateChild(proc);
         rt.conn = null;
+        rt.noteTools?.revoke();
+        rt.noteTools = undefined;
         rt.proc = null;
 
         const detail = rt.stderrTail.slice(-5).join('\n');
@@ -921,6 +937,8 @@ export class AcpManager {
     rt: ActiveChatRuntime,
     text: string,
     attachmentIds: string[] = [],
+    noteRevision?: string,
+    page?: number,
   ): Promise<void> {
     try {
       await this.ensureConnected(rt);
@@ -1000,6 +1018,18 @@ export class AcpManager {
 
     rt.turnInProgress = true;
     rt.activeAssistantMsg = assistantMsg;
+    rt.noteTurn = {
+      revision: noteRevision,
+      page,
+      propose: (proposal) => {
+        const proposals = (assistantMsg.noteProposals ??= []);
+        if (proposals.length >= 8) throw new Error('Too many proposals in a single response.');
+        // The host assigns the operation ID once, before streaming and persisting it.
+        proposal = { ...proposal, id: ulid() };
+        proposals.push(proposal);
+        this.broadcast(rt, { type: 'note_proposal', messageId: assistantMsg.id, proposal });
+      },
+    };
     this.setState(rt, 'running');
     this.broadcast(rt, {
       type: 'assistant_start',
@@ -1036,6 +1066,7 @@ export class AcpManager {
     } finally {
       rt.turnInProgress = false;
       rt.activeAssistantMsg = null;
+      rt.noteTurn = undefined;
       rt.lastActivityAt = Date.now();
 
       // Persist completed assistant message locally
@@ -1043,6 +1074,7 @@ export class AcpManager {
       latestChat.title = chat.title;
       latestChat.acpSessionId = rt.acpSessionId;
       if (
+        assistantMsg.noteProposals?.length ||
         assistantMsg.content ||
         assistantMsg.thoughts ||
         (assistantMsg.toolCalls && assistantMsg.toolCalls.length > 0)

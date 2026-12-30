@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NoteProposalSchema, type NoteProposal } from './notes.js';
 import { isSafeBareFilename } from './filename.js';
 
 export const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -169,6 +170,7 @@ export const ChatMessageSchema = z.object({
   thoughts: z.string().optional(),
   toolCalls: z.array(ToolCallRecordSchema).optional(),
   parts: z.array(ChatMessagePartSchema).optional(),
+  noteProposals: z.array(NoteProposalSchema).optional(),
   createdAt: z.string().datetime(),
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;
@@ -333,7 +335,7 @@ export type ChatConnectionState = 'connecting' | 'ready' | 'running' | 'idle' | 
 
 export type WsClientEvent =
   | { type: 'connect' }
-  | { type: 'prompt'; text: string; attachmentIds?: string[] }
+  | { type: 'prompt'; text: string; attachmentIds?: string[]; noteRevision?: string; page?: number }
   | { type: 'cancel' }
   | { type: 'permission_response'; requestId: string; optionId?: string; cancelled?: boolean }
   | {
@@ -357,6 +359,7 @@ export type WsServerEvent =
       configOptions: AcpConfigOption[];
       modes: AcpModeState | null;
       supportsImages?: boolean;
+      supportsNoteTools?: boolean;
     }
   | { type: 'user_message'; message: ChatMessage }
   | { type: 'system_message'; message: ChatMessage }
@@ -371,5 +374,6 @@ export type WsServerEvent =
       description?: string;
       options: Array<{ optionId: string; name: string; kind?: string }>;
     }
+  | { type: 'note_proposal'; messageId: string; proposal: NoteProposal }
   | { type: 'turn_complete'; messageId: string; stopReason?: string; title?: string }
   | { type: 'error'; message: string };

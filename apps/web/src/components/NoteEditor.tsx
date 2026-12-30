@@ -25,6 +25,7 @@ interface NoteEditorProps {
   text: string;
   disabled: boolean;
   onChange: (text: string) => void;
+  onSelection: (text: string) => void;
   onJump: (page: number) => void;
 }
 
@@ -122,6 +123,7 @@ export default function NoteEditor({
   text,
   disabled,
   onChange,
+  onSelection,
   onJump,
 }: NoteEditorProps) {
   const [formula, setFormula] = useState<Formula | null>(null);
@@ -165,7 +167,15 @@ export default function NoteEditor({
         return editor.commands.insertContent(content);
       },
     },
+    onSelectionUpdate: ({ editor }) => {
+      const selection = editor.state.selection;
+      const content = selection.content().content.toJSON();
+      onSelection(
+        selection.empty ? '' : (editor.markdown?.serialize({ type: 'doc', content }) ?? ''),
+      );
+    },
     onUpdate: ({ editor }) => {
+      if (editor.state.selection.empty) onSelection('');
       onChange(editor.getMarkdown());
     },
   });

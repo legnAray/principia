@@ -70,6 +70,26 @@ export function conflictingNoteKeys(notes: PaperNote[]): Set<string> {
   return conflicts;
 }
 
+export const NoteProposalSchema = z
+  .object({
+    id: z.string().ulid().optional(),
+    action: z.enum(['create', 'append', 'replace', 'delete']),
+    revision: z.string().ulid().optional(),
+    text: z.string().max(MAX_NOTE_LENGTH).optional(),
+    page: z.number().int().positive().nullable().optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.action === 'create' ? value.revision : !value.revision)
+      ctx.addIssue({ code: 'custom', message: 'Use a revision only for an existing note.' });
+    if (value.action === 'delete' ? value.text !== undefined : !value.text?.trim())
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Provide Markdown for create, append or replace only.',
+      });
+  });
+export type NoteProposal = z.infer<typeof NoteProposalSchema>;
+
 export const NoteHistoryEntrySchema = z.object({
   saved: PaperNoteSchema,
   archivedAt: z.string().datetime(),

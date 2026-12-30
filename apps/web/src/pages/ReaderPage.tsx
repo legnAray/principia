@@ -101,10 +101,11 @@ function PaperReader({ id }: { id: string }) {
     }
   }, []);
 
-  const capture = (text: string, page: number) => {
-    const hasTarget = sidebar.open && sidebar.active === 'notes';
+  const capture = (text: string, page: number, source: 'Chat' | 'PDF') => {
+    const hasTarget =
+      sidebar.open && sidebar.visited.notes && (source === 'Chat' || sidebar.active === 'notes');
     showTab('notes');
-    void model.capture(text, page, hasTarget);
+    void model.capture(text, page, source, hasTarget);
   };
 
   const loadPaper = useCallback(async () => {
@@ -450,7 +451,7 @@ function PaperReader({ id }: { id: string }) {
             showOutline={showOutline}
             showSearch={showSearch}
             onCloseSearch={() => setShowSearch(false)}
-            onCapture={capture}
+            onCapture={(text, page) => capture(text, page, 'PDF')}
             onDocumentLoaded={setNumPages}
             onPageChange={handlePageChange}
             onScaleChange={handleScaleChange}
@@ -504,6 +505,15 @@ function PaperReader({ id }: { id: string }) {
               <AcpChatDrawer
                 paper={paper}
                 visible={sidebar.open && sidebar.active === 'chat'}
+                page={currentPage}
+                note={sidebar.visited.notes ? model.draft : null}
+                selection={model.selection}
+                applied={model.applied}
+                onAdd={(text) => capture(text, currentPage, 'Chat')}
+                onReview={(proposal) => {
+                  showTab('notes');
+                  void model.propose(proposal, 'Review AI suggestion');
+                }}
               />
             )}
           </div>

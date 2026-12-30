@@ -146,6 +146,14 @@ export class ChatStore {
     try {
       const raw = await fs.readFile(this.getChatPath(paperId, chatId), 'utf8');
       const parsed = ChatRecordSchema.parse(JSON.parse(raw));
+      // Older transcripts predate proposal IDs. Each message has a ULID
+      // and at most eight proposals, so reserve the last digit for its slot.
+      for (const msg of parsed.messages) {
+        if (!/^msg_[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(msg.id)) continue;
+        msg.noteProposals?.forEach((proposal, slot) => {
+          proposal.id ??= msg.id.slice(4, -1) + slot;
+        });
+      }
       this.chatPaperMap.set(parsed.id, paperId);
       return parsed;
     } catch (err) {

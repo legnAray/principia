@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Bot,
   Brain,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -16,6 +17,8 @@ import {
   ImagePlus,
   Loader2,
   MessageSquare,
+  NotebookPen,
+  FilePenLine,
   Play,
   Plus,
   Send,
@@ -41,15 +44,24 @@ import type {
   ChatRecord,
   ChatSummary,
   PaperDetail,
+  NoteProposal,
   ToolCallRecord,
   WsClientEvent,
   WsServerEvent,
 } from '@principia/shared';
 import { api } from '../api/client';
+import { noteTitle } from '@principia/shared';
+import type { Draft } from './usePaperNotes';
 
 interface AcpChatDrawerProps {
   paper: PaperDetail;
   visible: boolean;
+  note: Draft | null;
+  selection: string;
+  page: number;
+  onAdd: (text: string) => void;
+  onReview: (proposal: NoteProposal) => void;
+  applied: ReadonlySet<string>;
 }
 
 type PendingPermission = Extract<WsServerEvent, { type: 'permission_request' }>;
@@ -415,7 +427,9 @@ function ActivityGroup({
   );
 }
 
-export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
+export function AcpChatDrawer({
+  paper, visible, page, note, selection, onAdd, onReview, applied,
+}: AcpChatDrawerProps) {
   const [agents, setAgents] = useState<AgentConfig[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<string>('');
   const [chats, setChats] = useState<ChatSummary[]>([]);
@@ -427,10 +441,17 @@ export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [configOptions, setConfigOptions] = useState<AcpConfigOption[]>([]);
   const [modes, setModes] = useState<AcpModeState | null>(null);
+  const [supportsNoteTools, setSupportsNoteTools] = useState(false);
   const [supportsImages, setSupportsImages] = useState<boolean | null>(null);
   const [updatingConfigId, setUpdatingConfigId] = useState<string | null>(null);
   const [pendingPermissions, setPendingPermissions] = useState<PendingPermission[]>([]);
   const [input, setInput] = useState('');
+  const [attachedNote, setAttachedNote] = useState<{
+    text: string;
+    label: string;
+    revision?: string;
+  } | null>(null);
+  useEffect(() => setAttachedNote(null), [activeChat?.id]);
   const [draftAttachments, setDraftAttachments] = useState<DraftAttachment[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; alt: string } | null>(null);
@@ -514,6 +535,7 @@ export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
     setConfigOptions([]);
     setModes(null);
     setSupportsImages(null);
+    setSupportsNoteTools(false);
 
     const bootstrap = async () => {
       try {
@@ -551,6 +573,7 @@ export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
     setConfigOptions([]);
     setModes(null);
     setSupportsImages(null);
+    setSupportsNoteTools(false);
     setUpdatingConfigId(null);
     setConnState(autoConnectActiveChat ? 'connecting' : 'idle');
     setStatusNote(null);
@@ -573,6 +596,7 @@ export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
       }
 
       if (data.type === 'session_config') {
+        setSupportsNoteTools(Boolean(data.supportsNoteTools));
         setConfigOptions(data.configOptions);
         setModes(data.modes);
         if (typeof data.supportsImages === 'boolean') {
@@ -686,6 +710,17 @@ export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
         return;
       }
 
+      if (data.type === 'note_proposal') {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === data.messageId
+              ? { ...m, noteProposals: [...(m.noteProposals ?? []), data.proposal] }
+              : m,
+          ),
+        );
+        return;
+      }
+
       if (data.type === 'turn_complete') {
         if (data.title) {
           const nextTitle = data.title;
@@ -785,6 +820,7 @@ export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
     setConfigOptions([]);
     setModes(null);
     setSupportsImages(null);
+    setSupportsNoteTools(false);
     setPendingPermissions([]);
     setErrorMsg(null);
     void refreshChatList().catch(() => {});
@@ -803,6 +839,7 @@ export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
       setConfigOptions([]);
       setModes(null);
       setSupportsImages(null);
+      setSupportsNoteTools(false);
       setPendingPermissions([]);
     }
     await refreshChatList();
@@ -983,11 +1020,17 @@ export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
       return;
     }
     setErrorMsg(null);
-    const payload: WsClientEvent =
-      attachmentIds.length > 0
-        ? { type: 'prompt', text: trimmed, attachmentIds }
-        : { type: 'prompt', text: trimmed };
+    const payload: WsClientEvent = {
+      type: 'prompt',
+      text: attachedNote
+        ? trimmed + '\n\n[' + attachedNote.label + ']\n' + attachedNote.text
+        : trimmed,
+      ...(attachmentIds.length ? { attachmentIds } : {}),
+      noteRevision: attachedNote ? attachedNote.revision : (note?.revision ?? undefined),
+      page,
+    };
     if (sendWs(payload)) {
+      setAttachedNote(null);
       setInput('');
       clearDraftAttachments(false);
     }
@@ -1359,6 +1402,45 @@ export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
                     );
                   })}
 
+                  {msg.noteProposals?.map((proposal, i) => proposal.id && applied.has(proposal.id) ? (
+                    <div key={proposal.id} className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800">
+                      <CheckCircle2 size={15} />
+                      <span className="flex-1 font-medium">Applied</span>
+                      <span>{proposal.action === 'create' ? 'Note created' :
+                        proposal.action === 'delete' ? 'Note deleted' : 'Note updated'}</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      key={i}
+                      className="flex w-full items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2.5 text-left text-xs text-blue-800 hover:bg-blue-100"
+                      onClick={() =>
+                        onReview({
+                          ...proposal,
+                          text: proposal.text && normalizeLatexDelimiters(proposal.text),
+                        })
+                      }
+                    >
+                      <FilePenLine size={15} />
+                      <span className="flex-1 font-medium">Review note changes</span>
+                      <span className="capitalize">{proposal.action}</span>
+                      <ChevronRight size={14} />
+                    </button>
+                  ))}
+                  {!isLatestActive && msg.content.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => onAdd(normalizeLatexDelimiters(msg.content.trim()))}
+                      title={
+                        note?.text.trim()
+                          ? 'Review and append to the open note'
+                          : 'Create a note from this answer'
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-zinc-500 hover:bg-stone-100 hover:text-zinc-900"
+                    >
+                      <NotebookPen size={14} /> Add to Notes
+                    </button>
+                  )}
                   {isLatestActive && pendingPermissions.length === 0 && (
                     <TurnProgressIndicator label={progressLabel} startedAt={msg.createdAt} />
                   )}
@@ -1434,6 +1516,28 @@ export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
               : 'border-stone-300 bg-stone-50/50'
           }`}
         >
+          {supportsNoteTools && (connState === 'ready' || connState === 'running') && (
+            <p className="mb-2 flex items-center gap-1.5 px-1 text-[11px] leading-4 text-zinc-500"
+              title="Ask the agent to read a saved note on this paper or suggest an edit. You review each change before saving.">
+              <NotebookPen size={13} className="shrink-0" />
+              Can read saved notes · Edits require review
+            </p>
+          )}
+          {attachedNote ? (
+            <div className="mb-2 flex items-start gap-2 rounded-md bg-blue-50 px-2 py-1.5 text-xs text-blue-800">
+              <details className="min-w-0 flex-1">
+                <summary className="cursor-pointer truncate">{attachedNote.label} · {noteTitle(attachedNote.text)}</summary>
+                <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words">{attachedNote.text}</pre>
+              </details>
+              <button aria-label="Remove attached note" onClick={()=>setAttachedNote(null)}><X size={14}/></button>
+            </div>
+          ) : note?.text.trim() && (
+            <button type="button" className="mb-2 inline-flex max-w-full items-center gap-1.5 rounded-md border border-stone-200 bg-white px-2 py-1 text-xs text-zinc-600 hover:border-blue-300 hover:text-blue-700"
+              disabled={isRunning} onClick={()=>setAttachedNote({text:selection.trim() || note.text,
+                label:selection.trim() ? 'Note selection' : 'Attached note', revision:note.revision??undefined})}>
+              <NotebookPen size={13}/>{selection.trim()?'Attach selection':'Attach note'}
+            </button>
+          )}
           {/* Draft Image Attachment Previews */}
           {draftAttachments.length > 0 && (
             <div className="mb-2 flex flex-wrap items-center gap-2 border-b border-stone-200/70 pb-2">
