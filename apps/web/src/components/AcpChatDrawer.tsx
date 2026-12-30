@@ -1012,7 +1012,7 @@ export function AcpChatDrawer({
     const trimmed = input.trim();
     const attachmentIds = readyDraftAttachments.map((d) => d.uploaded.id);
     if (
-      (!trimmed && attachmentIds.length === 0) ||
+      (!trimmed && !attachedNote && attachmentIds.length === 0) ||
       connState === 'running' ||
       hasUploadingDrafts ||
       imageUnsupportedBlocked
@@ -1020,11 +1020,12 @@ export function AcpChatDrawer({
       return;
     }
     setErrorMsg(null);
+    const attachedBlock = attachedNote ? `[${attachedNote.label}]\n${attachedNote.text}` : '';
+    const promptText =
+      trimmed && attachedBlock ? `${trimmed}\n\n${attachedBlock}` : trimmed || attachedBlock;
     const payload: WsClientEvent = {
       type: 'prompt',
-      text: attachedNote
-        ? trimmed + '\n\n[' + attachedNote.label + ']\n' + attachedNote.text
-        : trimmed,
+      text: promptText,
       ...(attachmentIds.length ? { attachmentIds } : {}),
       noteRevision: attachedNote ? attachedNote.revision : (note?.revision ?? undefined),
       page,
@@ -1412,7 +1413,7 @@ export function AcpChatDrawer({
                   ) : (
                     <button
                       type="button"
-                      key={i}
+                      key={proposal.id ?? i}
                       className="flex w-full items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2.5 text-left text-xs text-blue-800 hover:bg-blue-100"
                       onClick={() =>
                         onReview({
@@ -1651,7 +1652,7 @@ export function AcpChatDrawer({
                 type="button"
                 onClick={handleSend}
                 disabled={
-                  (!input.trim() && readyDraftAttachments.length === 0) ||
+                  (!input.trim() && !attachedNote && readyDraftAttachments.length === 0) ||
                   initializing ||
                   hasUploadingDrafts ||
                   imageUnsupportedBlocked

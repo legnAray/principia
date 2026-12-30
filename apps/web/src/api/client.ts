@@ -173,6 +173,12 @@ export const api = {
     return requestJson('/api/notes/recovered');
   },
 
+  deleteRecoveredNotes(id: string): Promise<void> {
+    return requestJson('/api/papers/' + encodeURIComponent(id) + '/notes/recovery', {
+      method: 'DELETE',
+    });
+  },
+
   searchNotes(q: string): Promise<{hits: NoteSearchHit[]; skipped: number; truncated: boolean}> {
     return requestJson('/api/notes/search?q=' + encodeURIComponent(q));
   },

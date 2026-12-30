@@ -97,14 +97,37 @@ export function SearchNotes() {
             <section className="border-t border-stone-100 bg-amber-50 px-4 py-3 text-xs text-amber-900">
               <h3 className="font-semibold">Recovered from deleted papers · This device only</h3>
               {recovered.map(({ paperId, title, count }) => (
-                <a
-                  key={paperId}
-                  href={`/api/papers/${encodeURIComponent(paperId)}/notes/recovery`}
-                  className="mt-2 block truncate underline"
-                  download
-                >
-                  Download Markdown · {title} ({count})
-                </a>
+                <div key={paperId} className="mt-2 flex items-center justify-between gap-2">
+                  <a
+                    href={`/api/papers/${encodeURIComponent(paperId)}/notes/recovery`}
+                    className="min-w-0 flex-1 truncate underline"
+                    download
+                  >
+                    Download Markdown · {title} ({count})
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        !window.confirm(
+                          `Remove local recovered notes for "${title}"? Make sure you downloaded the Markdown first.`,
+                        )
+                      ) {
+                        return;
+                      }
+                      void api
+                        .deleteRecoveredNotes(paperId)
+                        .then(() =>
+                          setRecovered((prev) => prev.filter((item) => item.paperId !== paperId)),
+                        )
+                        .catch(() => setRecoveryError(true));
+                    }}
+                    className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-amber-800 hover:bg-amber-200/70"
+                    title="Dismiss recovered notes"
+                  >
+                    Dismiss
+                  </button>
+                </div>
               ))}
             </section>
           )}

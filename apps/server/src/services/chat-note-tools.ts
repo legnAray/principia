@@ -33,6 +33,7 @@ export class ChatNoteTools {
   constructor(private readonly notes: PaperNotes) {}
 
   bind(paperId: string, turn: Session['turn']) {
+    if (!this.endpoint) return undefined;
     const token = randomBytes(32).toString('hex');
     this.sessions.set(token, { paperId, turn });
     return {
@@ -52,10 +53,24 @@ export class ChatNoteTools {
       const addr = app.server.address();
       if (addr && typeof addr !== 'string') this.endpoint = 'http://127.0.0.1:' + addr.port + path;
     });
+    const authorize = (headers: Record<string, unknown>): Session | null => {
+      if (headers.origin) return null;
+      const token = headers['x-principia-chat'];
+      return typeof token === 'string' ? (this.sessions.get(token) ?? null) : null;
+    };
+    // Per MCP Streamable HTTP spec, stateless endpoints without SSE return 405 on GET/DELETE.
+    const methodNotAllowed = async (
+      req: { headers: Record<string, unknown> },
+      reply: { code: (n: number) => { header: (k: string, v: string) => { send: () => unknown }; send: () => unknown } },
+    ) => {
+      if (!authorize(req.headers)) return reply.code(403).send();
+      return reply.code(405).header('Allow', 'POST').send();
+    };
+    app.get(path, methodNotAllowed);
+    app.delete(path, methodNotAllowed);
     app.post(path, { bodyLimit: 1024 * 1024 }, async (req, reply) => {
-      const token = req.headers['x-principia-chat'];
-      const session = typeof token === 'string' && this.sessions.get(token);
-      if (!session || req.headers.origin) return reply.code(403).send();
+      const session = authorize(req.headers);
+      if (!session) return reply.code(403).send();
       const mcp = this.createServer(session);
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,

@@ -130,7 +130,7 @@ export function SyncButtonModal({
                         Download Markdown · {title} ({count})
                       </a>
                     ) : (
-                      <Link key={paperId} to={`/papers/${encodeURIComponent(paperId)}?notes`}
+                      <Link key={paperId} to={`/papers/${encodeURIComponent(paperId)}?notes=1`}
                         className="block truncate py-1 underline">
                         {title} ({count})
                       </Link>

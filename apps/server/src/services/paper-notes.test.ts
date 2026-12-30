@@ -187,4 +187,95 @@ describe('Note tools and local recovery', () => {
       fs.stat(path.join(ctx.config.localDir, 'note-history', id + '.json')),
     ).rejects.toMatchObject({ code: 'ENOENT' });
   });
+
+  it('returns 405 on GET/DELETE for authenticated MCP requests, skips binding before listen, and deletes recovered notes', async () => {
+    // Before app.listen(), ChatNoteTools must refuse to bind an empty-URL MCP server
+    expect(
+      (await ctx.app.inject({ method: 'GET', url: '/api/chat-tools/notes' })).statusCode,
+    ).toBe(403);
+    expect(
+      (await ctx.app.inject({ method: 'DELETE', url: '/api/chat-tools/notes' })).statusCode,
+    ).toBe(403);
+
+    await ctx.app.listen({ port: 0, host: '127.0.0.1' });
+    const mock = fileURLToPath(new URL('./fixtures/notes-agent.mjs', import.meta.url));
+    await ctx.fsStore.writeAgentsConfig({
+      defaultAgentId: 'test',
+      agents: [{ id: 'test', name: 'Test', command: process.execPath, args: [mock], env: {} }],
+    });
+
+    // Verify 405 Method Not Allowed with Allow: POST when an authenticated MCP session probes GET/DELETE
+    const chat = await ctx.chatStore.createChat(id, 'test');
+    const unsub = await ctx.acpManager.subscribe(chat.id, () => {}, { autoConnect: false });
+    await ctx.acpManager.handleClientEvent(chat.id, { type: 'connect' });
+
+    // Extract active session token by checking bind() directly on a fresh ChatNoteTools bound to a listening server
+    const { ChatNoteTools } = await import('./chat-note-tools.js');
+    const { PaperNotes } = await import('../store/paper-notes.js');
+    const unstartedTools = new ChatNoteTools(new PaperNotes(ctx.fsStore, ctx.index));
+    expect(unstartedTools.bind(id, () => undefined)).toBeUndefined();
+
+    // Register a second test route path or verify GET/DELETE via app.inject with a valid bound token:
+    const activeNotes = new PaperNotes(ctx.fsStore, ctx.index);
+    const liveTools = new ChatNoteTools(activeNotes);
+    // Simulate listening endpoint by binding after register on an already-listening app
+    const fastifyMod = await import('fastify');
+    const miniApp = fastifyMod.default();
+    liveTools.register(miniApp);
+    await miniApp.listen({ port: 0, host: '127.0.0.1' });
+    try {
+      const bound = liveTools.bind(id, () => undefined);
+      expect(bound).toBeDefined();
+      const token = bound!.server.headers[0].value;
+
+      const getRes = await miniApp.inject({
+        method: 'GET',
+        url: '/api/chat-tools/notes',
+        headers: { 'x-principia-chat': token },
+      });
+      expect(getRes.statusCode).toBe(405);
+      expect(getRes.headers.allow).toBe('POST');
+
+      const delRes = await miniApp.inject({
+        method: 'DELETE',
+        url: '/api/chat-tools/notes',
+        headers: { 'x-principia-chat': token },
+      });
+      expect(delRes.statusCode).toBe(405);
+      expect(delRes.headers.allow).toBe('POST');
+
+      // Browser Origin header is still rejected even with a valid token
+      const corsRes = await miniApp.inject({
+        method: 'GET',
+        url: '/api/chat-tools/notes',
+        headers: { 'x-principia-chat': token, origin: 'http://127.0.0.1:4177' },
+      });
+      expect(corsRes.statusCode).toBe(403);
+      bound!.revoke();
+    } finally {
+      await miniApp.close();
+    }
+    unsub();
+
+    // Verify DELETE /api/papers/:id/notes/recovery removes local recovered archive
+    const saved = (
+      await ctx.app.inject({ method: 'POST', url, payload: { text: 'Unsynced insight', page: 4 } })
+    ).json();
+    const meta = (await ctx.fsStore.readPaperMeta(id))!;
+    await ctx.fsStore.writePaperMeta({
+      ...meta,
+      deletedAt: new Date().toISOString(),
+      deletedNoteRevisions: [],
+    });
+    const rec = await activeNotes.reconcileDeletedPaper(id, []);
+    expect(rec.count).toBe(1);
+    expect(saved.notes).toHaveLength(1);
+    expect((await ctx.app.inject({ url: '/api/notes/recovered' })).json().papers).toHaveLength(1);
+    expect((await ctx.app.inject({ url: url + '/recovery' })).statusCode).toBe(200);
+
+    const dismissRes = await ctx.app.inject({ method: 'DELETE', url: url + '/recovery' });
+    expect(dismissRes.statusCode).toBe(204);
+    expect((await ctx.app.inject({ url: '/api/notes/recovered' })).json().papers).toEqual([]);
+    expect((await ctx.app.inject({ url: url + '/recovery' })).statusCode).toBe(404);
+  });
 });

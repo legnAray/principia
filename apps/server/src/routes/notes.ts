@@ -27,6 +27,11 @@ export function registerNoteRoutes(app: FastifyInstance, notes: PaperNotes): voi
       .header('Content-Disposition', 'attachment; filename="recovered-' + id + '.md"')
       .send(sections.join('\n\n---\n\n') + '\n');
   });
+  app.delete(url + '/recovery', async (req, reply) => {
+    const { id } = PaperParams.parse(req.params);
+    await notes.deleteRecovery(id);
+    return reply.code(204).send();
+  });
   app.get('/api/notes/search', async (req) => {
     const { q } = z.object({ q: z.string().trim().min(1).max(256) }).parse(req.query);
     return notes.search(q);

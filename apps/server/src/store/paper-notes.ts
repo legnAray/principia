@@ -342,6 +342,12 @@ export class PaperNotes {
     return result;
   }
 
+  async deleteRecovery(id: string) {
+    return this.exclusive(id, async () => {
+      await fs.rm(this.recoveryPath(id), { force: true });
+    });
+  }
+
   async reconcileDeletedPaper(id: string, incoming: NoteFile[]) {
     return this.exclusive(id, async () => {
       const meta = await this.store.readPaperMeta(id);
