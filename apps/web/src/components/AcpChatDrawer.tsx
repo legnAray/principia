@@ -49,6 +49,7 @@ import { api } from '../api/client';
 
 interface AcpChatDrawerProps {
   paper: PaperDetail;
+  visible: boolean;
 }
 
 type PendingPermission = Extract<WsServerEvent, { type: 'permission_request' }>;
@@ -414,7 +415,7 @@ function ActivityGroup({
   );
 }
 
-export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
+export function AcpChatDrawer({ paper, visible }: AcpChatDrawerProps) {
   const [agents, setAgents] = useState<AgentConfig[]>([]);
   const [selectedAgentId, setSelectedAgentId] = useState<string>('');
   const [chats, setChats] = useState<ChatSummary[]>([]);
@@ -486,11 +487,18 @@ export function AcpChatDrawer({ paper }: AcpChatDrawerProps) {
     scrollEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
   }, []);
 
+  // A hidden chat has no layout. Only move to the end on return if a new
+  // message arrived, leaving a reader's scroll position alone otherwise.
+  const scrollPending = useRef(false);
   useEffect(() => {
-    if (activeChat) {
-      scrollToBottom();
-    }
-  }, [activeChat, messages, pendingPermissions, scrollToBottom]);
+    scrollPending.current = Boolean(activeChat);
+  }, [activeChat, messages, pendingPermissions]);
+
+  useEffect(() => {
+    if (!visible || !scrollPending.current) return;
+    scrollPending.current = false;
+    scrollToBottom();
+  }, [visible, activeChat, messages, pendingPermissions, scrollToBottom]);
 
   // Load configured agents + existing chat list without creating or starting any ACP session
   useEffect(() => {

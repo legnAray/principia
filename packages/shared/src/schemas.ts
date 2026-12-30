@@ -87,6 +87,8 @@ export const PaperMetaSchema = z.object({
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   deletedAt: z.string().datetime().nullable().default(null),
+  // Only IDs the deleting device actually observed. Never put note text in metadata.
+  deletedNoteRevisions: z.array(z.string().ulid()).optional(),
 });
 export type PaperMeta = z.infer<typeof PaperMetaSchema>;
 
@@ -241,7 +243,7 @@ export const ChatSummarySchema = ChatRecordSchema.omit({
 export type ChatSummary = z.infer<typeof ChatSummarySchema>;
 
 export const SyncFailureSchema = z.object({
-  scope: z.enum(['taxonomy', 'paper', 'manifest']),
+  scope: z.enum(['taxonomy', 'paper', 'notes', 'manifest']),
   paperId: z.string().optional(),
   title: z.string().optional(),
   message: z.string(),
@@ -256,6 +258,13 @@ export const SyncReportSchema = z.object({
   updatedMetadata: z.number().int().nonnegative(),
   deletedPapers: z.number().int().nonnegative(),
   taxonomyMerged: z.boolean(),
+  syncedNotePapers: z.number().int().nonnegative().default(0),
+  noteConflicts: z.array(z.object({
+    paperId: z.string(),
+    title: z.string(),
+    count: z.number().int().positive(),
+    recovered: z.literal(true).optional(),
+  })).default([]),
   failures: z.array(SyncFailureSchema),
   localActiveCount: z.number().int().nonnegative(),
   remoteActiveCount: z.number().int().nonnegative(),

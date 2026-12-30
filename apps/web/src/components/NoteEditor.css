@@ -1,0 +1,72 @@
+.note-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 7px 12px;
+  border-bottom: 1px solid #e7e5e4;
+}
+
+.note-toolbar > div {
+  display: flex;
+  gap: 1px;
+}
+
+.note-toolbar > div + div {
+  border-left: 1px solid #e7e5e4;
+  padding-left: 6px;
+}
+
+.note-tool {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  color: #3f3f46;
+}
+
+.note-tool:enabled:hover { background: #f4f4f5; }
+.note-tool[aria-pressed="true"] { background: #eaf2ff; color: #1d4ed8; }
+.note-tool:disabled { opacity: 0.35; }
+
+.note-editor .tiptap {
+  min-height: 100%;
+  padding: 18px 22px 48px;
+  outline: none;
+  font-size: 0.9375rem;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.note-editor .tiptap > p:only-child:has(> br:only-child)::before {
+  content: 'Write a note…  Type # or ## and a space for headings, $…$ for math.';
+  float: left;
+  height: 0;
+  color: #a1a1aa;
+  pointer-events: none;
+}
+
+.note-editor .tiptap :is(h1, h2, h3) {
+  margin: 1em 0 0.35em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.note-editor .tiptap h1 { font-size: 1.65rem; }
+.note-editor .tiptap h2 { font-size: 1.35rem; }
+.note-editor .tiptap h3 { font-size: 1.125rem; }
+.note-editor .tiptap > :first-child { margin-top: 0; }
+.note-editor .tiptap a { color: #1d4ed8; text-decoration: underline; }
+.note-editor .tiptap hr { margin: 1em 0; border-color: #e7e5e4; }
+.note-editor .tiptap li > p { margin: 0; }
+.note-editor ul[data-type="taskList"] { list-style: none; padding-left: 0; }
+.note-editor ul[data-type="taskList"] > li { display: flex; gap: 0.5em; }
+.note-editor ul[data-type="taskList"] > li > div { flex: 1; }
+.note-editor .note-image { color: #71717a; font-style: italic; }
+.note-editor .tiptap-mathematics-render { border-radius: 4px; cursor: pointer; }
+.note-editor .tiptap-mathematics-render:is(:hover, .ProseMirror-selectednode) {
+  background: #eff6ff;
+  outline: 2px solid #bfdbfe;
+}
+.note-editor .katex-display { margin: 0.8em 0; }

@@ -7,6 +7,10 @@ import type {
   Folder,
   ImportArxivRequest,
   ImportLocalJsonRequest,
+  NoteInput,
+  NoteSearchHit,
+  NoteHistoryEntry,
+  PaperNote,
   PaperDetail,
   PaperMeta,
   ReadStatus,
@@ -16,6 +20,11 @@ import type {
   UpdateFolderRequest,
   UpdatePaperRequest,
 } from '@principia/shared';
+
+export interface NoteSnapshot {
+  notes: PaperNote[];
+  retired: string[];
+}
 
 export interface FolderWithCount extends Folder {
   directCount: number;
@@ -157,6 +166,42 @@ export const api = {
     return requestJson<{ page: number }>(`/api/papers/${encodeURIComponent(id)}/progress`, {
       method: 'PUT',
       body: JSON.stringify({ page }),
+    });
+  },
+
+  recoveredNotes(): Promise<{ papers: { paperId: string; title: string; count: number }[] }> {
+    return requestJson('/api/notes/recovered');
+  },
+
+  searchNotes(q: string): Promise<{hits: NoteSearchHit[]; skipped: number; truncated: boolean}> {
+    return requestJson('/api/notes/search?q=' + encodeURIComponent(q));
+  },
+
+  clearNoteHistory(id: string): Promise<void> {
+    return requestJson('/api/papers/' + encodeURIComponent(id) + '/notes/history',{method:'DELETE'});
+  },
+
+  noteHistory(id: string): Promise<{history: NoteHistoryEntry[]}> {
+    return requestJson('/api/papers/' + encodeURIComponent(id) + '/notes/history');
+  },
+
+  listNotes(id: string): Promise<NoteSnapshot> {
+    return requestJson(`/api/papers/${encodeURIComponent(id)}/notes`);
+  },
+
+  saveNote(id: string, revision: string | null, input: NoteInput, operationId?: string): Promise<NoteSnapshot & { savedRevision: string }> {
+    const url = `/api/papers/${encodeURIComponent(id)}/notes`;
+    return requestJson(revision ? `${url}/${encodeURIComponent(revision)}` : url, {
+      method: revision ? 'PUT' : 'POST',
+      headers: operationId ? { 'Idempotency-Key': operationId } : undefined,
+      body: JSON.stringify(input),
+    });
+  },
+
+  deleteNote(id: string, revision: string, operationId?: string): Promise<NoteSnapshot> {
+    return requestJson(`/api/papers/${encodeURIComponent(id)}/notes/${encodeURIComponent(revision)}`, {
+      method: 'DELETE',
+      headers: operationId ? { 'Idempotency-Key': operationId } : undefined,
     });
   },
 

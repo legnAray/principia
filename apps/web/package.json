@@ -11,6 +11,16 @@
   },
   "dependencies": {
     "@principia/shared": "0.1.0",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-list": "^3.35.3",
+    "@tiptap/extension-mathematics": "^3.35.3",
+    "@tiptap/extension-paragraph": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/markdown": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "diff": "^8.0.4",
     "katex": "^0.16.21",
     "lucide-react": "^0.483.0",
     "pdfjs-dist": "^5.0.375",
@@ -20,7 +30,8 @@
     "react-router-dom": "^7.4.0",
     "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
-    "remark-math": "^6.0.0"
+    "remark-math": "^6.0.0",
+    "ulid": "^3.0.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.14",

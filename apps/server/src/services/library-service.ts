@@ -18,6 +18,7 @@ import {
   type UpdatePaperRequest,
 } from '@principia/shared';
 import { expandHomePath } from '../config.js';
+import type { PaperNotes } from '../store/paper-notes.js';
 import { verifyPdfFile, type FsStore } from '../store/fs-store.js';
 import type { PaperQueryOptions, SqliteIndex, FolderWithCount } from '../store/sqlite-index.js';
 
@@ -46,6 +47,7 @@ export class LibraryService {
   constructor(
     public readonly fsStore: FsStore,
     public readonly index: SqliteIndex,
+    private readonly notes: PaperNotes,
   ) {}
 
   async rebuildIndex(): Promise<{ papers: number; folders: number }> {
@@ -379,7 +381,7 @@ export class LibraryService {
       updatedAt: now,
     };
 
-    await this.fsStore.writePaperMeta(tombstoned);
+    await this.notes.deleteWithPaper(tombstoned);
     // Remove local PDF to reclaim disk space while keeping tombstone .meta/meta.json
     const pdfPath = this.fsStore.getPaperPdfPath(existing);
     await fs.rm(pdfPath, { force: true }).catch(() => {});

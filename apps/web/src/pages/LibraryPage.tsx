@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { PaperMeta, ReadStatus, SyncReport, TagCount } from '@principia/shared';
 import { api, ApiError, type FolderWithCount } from '../api/client';
+import { SearchNotes } from '../components/SearchNotes';
 import { FolderTree } from '../components/FolderTree';
 import { TagSidebar } from '../components/TagSidebar';
 import { PaperTable, type SortKey } from '../components/PaperTable';
@@ -123,7 +124,7 @@ export function LibraryPage() {
   };
 
   const handleDeletePaper = async (paper: PaperMeta) => {
-    const ok = window.confirm(`Delete "${paper.title}" from your library?`);
+    const ok = window.confirm(`Delete "${paper.title}" and its saved notes from your library?`);
     if (!ok) return;
     await api.deletePaper(paper.id);
     await loadLibrary();
@@ -203,6 +204,7 @@ export function LibraryPage() {
 
         {/* Actions */}
         <div className="flex items-center gap-2">
+          <SearchNotes />
           <button
             type="button"
             onClick={() => setImportOpen(true)}
@@ -251,6 +253,8 @@ export function LibraryPage() {
                 {syncNotice.report.downloadedPapers} · Updated {syncNotice.report.updatedMetadata}{' '}
                 · Deleted {syncNotice.report.deletedPapers} · Local/Cloud:{' '}
                 {syncNotice.report.localActiveCount}/{syncNotice.report.remoteActiveCount}
+                {syncNotice.report.syncedNotePapers > 0 &&
+                  ` · Papers with note updates: ${syncNotice.report.syncedNotePapers}`}
                 {syncNotice.report.failures.length > 0 &&
                   ` · Failures: ${syncNotice.report.failures.length}`}
               </span>
